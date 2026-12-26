@@ -1,20 +1,25 @@
-# Warehouse 3D Realism Lab & Zombie Swarm
+# Warehouse & Harbor Docks — 3D Realism Lab & Zombie Swarm
 
-Interactive **Three.js PBR Realism Lab** and playable **Top-Down 3D Tactical Shooter** built with **Three.js**, **Blender 5.3**, **Rust**, and **Poly Haven CC0 2K Photogrammetry**.
+Interactive **Three.js PBR Realism Lab** and playable **Top-Down 3D Tactical Shooter** built with **Three.js (WebGL2)**, **Blender 5.3**, **Rust**, and **Poly Haven CC0 2K Photogrammetry**.
 
-## Features
-- **Live Realism Controls & Vocabulary Inspector**: Toggle 2K Poly Haven scanned PBR maps vs. Rust procedural maps, Albedo, Normal, Roughness, Metallic, Baked AO, Real-Time Screen-Space AO (`GTAOPass`), 2048px PCF Soft Shadows, Real 1K Warehouse HDRI IBL, Real-Time Planar Water Reflections (`Reflector` + GLSL Fresnel/ripples), Volumetric GLSL Fresnel Light Shafts, ACES Filmic Tone Mapping, and Selective HDR Bloom.
+## What Was Built
+- **Live Realism Controls & Vocabulary Inspector**: Toggle 2K Poly Haven scanned PBR maps vs. Rust procedural maps, Albedo, Normal, Roughness, Metallic, Baked AO (`uv2`), Real-Time Screen-Space AO (`GTAOPass` with transparent-FX depth pre-pass exclusion), 2048px `PCFSoftShadowMap`, 1K Warehouse HDRI IBL (`PMREMGenerator`), Real-Time Planar Water Reflections (`Reflector` + GLSL Fresnel/ripples), Volumetric GLSL Fresnel Light Shafts, ACES Filmic Tone Mapping, Selective HDR Bloom (`>1.35`), and Cinematic Film Grade/Grain.
+- **4-Stage Deterministic Asset Pipeline (20 GLBs · 35 Textures/HDRI)**:
+  1. **Rust Procedural PBR Baker** (`tools/pbr-baker/src/main.rs`) — Zero-dependency pure-Rust compiler synthesizing 22 seamlessly tileable 1024px maps (4D toroidal noise + Sobel tangent normals).
+  2. **Poly Haven CC0 Photogrammetry + `asset-forge`** (`assets.json`) — 2K scanned concrete/corrugated/rust surfaces, 1K equirectangular `warehouse.hdr`, and 4 Blender-optimized scanned props (`ph_barrel`, `ph_crate`, `ph_wet_sign`, `ph_ammo_box`).
+  3. **Blender 5.3 Headless `bpy` Modeling Pipeline** (`tools/blender/build_assets.py`) — Procedurally builds & exports 13 warehouse and harbor props (`.glb`) plus editable `.blend` scenes in `tools/blender/scenes/`.
+  4. **Online Rigged Skeletal Characters** — `soldier_online.glb` (Mixamo rig), `zombie_online.glb` (5-clip rig cloned into a 16-slot `SkeletonUtils` pool), and `gun_online.glb`.
+- **Warehouse + Outdoor Harbor Docks**: Open `5.6m` East Loading Bay outlet with dual-sided illuminated `EXIT` signage leading to a concrete dock apron, weathered timber pier on pilings, shipping container, mooring bollards, sodium harbor lamps, bobbing workboat, and a custom GLSL 3D rolling ocean sea with animated shoreline foam.
 - **3-Way Camera System**: `Top-Down 3D` (default wide `21.5m` zoom, scroll / `-` `+` range `8.5m–32m`, overhead pipe cutaway), `Isometric 3/4`, and obstacle-aware `Orbit Inspect`.
-- **Warehouse + Outdoor Harbor Docks**: Open `5.6m` East Loading Bay outlet with dual-sided illuminated `EXIT` signage leading to a concrete dock apron, weathered timber pier on pilings, shipping container, mooring bollards, sodium harbor lamps, bobbing workboat, and a custom GLSL 3D rolling sea with shoreline foam.
-- **Tactile Combat, Smart Auto-Shot & Procedural IK**: Toggleable `Auto-Shot` (`Q` / HUD pill, ON by default with strict line-of-sight checks), analytical 2-Bone Arm IK locking both hands onto the rifle, procedural soldier damage flinch & downed animation, `Space` tactical dodge, brass shell casings, radial starburst muzzle flash, wet concrete blood decals, kill hitstop, and zero-dependency procedural Web Audio SFX.
-- **60+ FPS 16-Zombie Pooled Swarm Engine**: Pre-allocated `SkeletonUtils.clone` pool, 3 archetypes (*Shambler*, *Runner*, *Brute*), Boids separation + 2-iteration positional relaxation, flank-ring encirclement, anti-stuck tangent steering, chain-aggro, and escalating Wave Director.
-- **Local HTML Documentation Portal**: Open [`/docs.html`](public/docs.html) (or click **Docs ↗** inside the live HUD).
+- **Tactile Combat, Smart Auto-Shot & Analytical 2-Bone IK**: Toggleable `Auto-Shot` (`Q` / HUD pill, ON by default with strict ray-vs-AABB line-of-sight checks), **Shot-Facing Retention** (character stays positioned facing the exact direction they shoot and HUD hovers never hijack aim), analytical 2-Bone Arm IK locking both hands onto the rifle, directional locomotion & `Space` dive-dodge, brass shell casings, radial starburst muzzle flash, shared matte-wet blood decals, kill hitstop, and zero-dependency procedural Web Audio SFX.
+- **60+ FPS 16-Zombie Pooled Swarm Engine**: Pre-allocated `SkeletonUtils.clone` pool, 3 archetypes (*Shambler*, *Runner*, *Brute*), Boids separation + 2-iteration positional relaxation, flank-ring encirclement, doorway funneling, anti-stuck tangent steering, and escalating Wave Director.
+- **Full Technical Handbook & Asset Pipeline Docs**: Open [`/docs.html`](public/docs.html) (or click **Docs ↗** inside the live HUD) for the full Render Graph diagram, Asset Pipeline inventory, Deep-Dive Technical Lingo Glossary, and 11-Bug Hunt Log.
 
 ## Quick Start
 ```bash
 npm install
-npm run dev        # Live game at http://localhost:5173/ and docs at /docs.html
-npm run build      # Production build
+npm run dev            # Live game at http://localhost:5173/ and docs at /docs.html
+npm run build          # Production build (dist/)
 npm run bake:textures  # Re-bake 1024px Rust procedural PBR maps
-npm run bake:models    # Re-export Blender 5.3 industrial props & .blend scenes
+npm run bake:models    # Re-export all 13 Blender 5.3 industrial/harbor props & .blend scenes
 ```

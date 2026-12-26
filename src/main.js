@@ -995,6 +995,9 @@ async function init() {
     spawnShellCasing();
 
     const { start, end, forward, hitZombie } = traceRifleRay();
+    // Keep character cleanly positioned facing the exact direction they shot until mouse moves on canvas or a new target locks
+    lastShotYaw = Math.atan2(forward.x, forward.z);
+    holdingShotFacing = true;
     spawnGunSmoke(start);
     camKick.addScaledVector(forward, -0.18);
 
@@ -1174,19 +1177,42 @@ async function init() {
   const aimPoint = new THREE.Vector3(2.5, 0, -2.0);
   let hasMouseMoved = false;
   let timeSinceMouseMove = 99;
+  let holdingShotFacing = false;
+  let lastShotYaw = operator.rotation.y;
+  let lastCanvasMouseX = -999;
+  let lastCanvasMouseY = -999;
+  let snapAimNextShot = false;
 
   window.addEventListener("pointermove", (e) => {
-    hasMouseMoved = true;
-    timeSinceMouseMove = 0;
+    // Ignore UI panel / HUD button hovers so clicking controls never twists the soldier away from their shot facing
+    if (e.target !== canvas) return;
+    const moved = Math.hypot(e.clientX - lastCanvasMouseX, e.clientY - lastCanvasMouseY);
+    lastCanvasMouseX = e.clientX;
+    lastCanvasMouseY = e.clientY;
     lastMouseScreenX = e.clientX;
     lastMouseScreenY = e.clientY;
     mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
     mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    if (moved > 2.5) {
+      hasMouseMoved = true;
+      timeSinceMouseMove = 0;
+      holdingShotFacing = false;
+    }
   });
 
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button === 0 && cameraMode !== "orbit") {
       isPointerDown = true;
+      lastCanvasMouseX = e.clientX;
+      lastCanvasMouseY = e.clientY;
+      lastMouseScreenX = e.clientX;
+      lastMouseScreenY = e.clientY;
+      mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      hasMouseMoved = true;
+      timeSinceMouseMove = 0;
+      holdingShotFacing = false;
+      snapAimNextShot = true;
     }
   });
   window.addEventListener("pointerup", () => {
@@ -1340,6 +1366,8 @@ async function init() {
       operator.rotation.y = Math.PI * 0.65;
       showBanner("WAREHOUSE INTERIOR", 1.2, true);
     }
+    lastShotYaw = operator.rotation.y;
+    holdingShotFacing = true;
   });
 
   document.getElementById("btn-autoshot").addEventListener("click", () => {
@@ -1635,6 +1663,7 @@ async function init() {
         nearestVisible = z.root.position;
       }
 
+      let targetYaw = operator.rotation.y;
       if (
         state.autoShot &&
         state.zombieAI &&
@@ -1642,17 +1671,32 @@ async function init() {
         nearestVisible
       ) {
         aimPoint.copy(nearestVisible);
+        targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
+      } else if (holdingShotFacing && !isPointerDown) {
+        // Leave the character cleanly positioned in the exact direction they just shot!
+        targetYaw = lastShotYaw;
+        aimPoint.set(
+          operator.position.x + Math.sin(lastShotYaw) * 5.0,
+          0,
+          operator.position.z + Math.cos(lastShotYaw) * 5.0
+        );
       } else if (hasMouseMoved) {
         raycaster.setFromCamera(mouseNDC, camera);
         raycaster.ray.intersectPlane(groundPlane, aimPoint);
+        targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
       } else if (nearestVisible) {
         aimPoint.copy(nearestVisible);
+        targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
       }
-      const targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
-      let diff = targetYaw - operator.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      operator.rotation.y += diff * (1.0 - Math.exp(-18.0 * dt));
+      if (snapAimNextShot) {
+        operator.rotation.y = targetYaw;
+        snapAimNextShot = false;
+      } else {
+        let diff = targetYaw - operator.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        operator.rotation.y += diff * (1.0 - Math.exp(-18.0 * dt));
+      }
     }
 
     // Rifle sway (step-bob synced!) + crisp recoil + dodge tuck + damage flinch

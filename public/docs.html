@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Warehouse Realism Lab — Technical &amp; 3D Realism Docs</title>
+    <title>Warehouse Realism Lab — Technical Architecture, Lingo &amp; Asset Pipeline Docs</title>
     <style>
       :root {
         --bg: #080b0f;
@@ -16,6 +16,7 @@
         --amber: #fb923c;
         --green: #4ade80;
         --red: #f87171;
+        --purple: #c084fc;
       }
 
       * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -24,14 +25,14 @@
         background: var(--bg);
         color: var(--text);
         font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-        line-height: 1.6;
+        line-height: 1.62;
         display: flex;
         min-height: 100vh;
       }
 
       /* Left Sidebar */
       nav.sidebar {
-        width: 265px;
+        width: 275px;
         flex-shrink: 0;
         position: sticky;
         top: 0;
@@ -42,14 +43,10 @@
         padding: 22px 18px;
         display: flex;
         flex-direction: column;
-        gap: 18px;
+        gap: 16px;
       }
 
-      .logo {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
+      .logo { display: flex; align-items: center; gap: 10px; }
       .logo .dot {
         width: 10px; height: 10px; border-radius: 50%;
         background: var(--accent);
@@ -73,19 +70,19 @@
       }
       .launch-btn:hover { background: rgba(56, 189, 248, 0.28); }
 
-      .nav-section { display: flex; flex-direction: column; gap: 4px; }
+      .nav-section { display: flex; flex-direction: column; gap: 3px; }
       .nav-section h4 {
         font-size: 10px;
         letter-spacing: 0.1em;
         text-transform: uppercase;
         color: var(--muted);
-        margin-bottom: 4px;
+        margin-bottom: 3px;
       }
       .nav-section a {
         text-decoration: none;
         color: #cbd5e1;
-        font-size: 13px;
-        padding: 5px 9px;
+        font-size: 12.5px;
+        padding: 4px 9px;
         border-radius: 6px;
         transition: background 0.12s, color 0.12s;
       }
@@ -97,11 +94,11 @@
       /* Main Content */
       main {
         flex: 1;
-        max-width: 1040px;
-        padding: 36px 44px 80px;
+        max-width: 1080px;
+        padding: 36px 44px 90px;
       }
 
-      section { margin-bottom: 52px; }
+      section { margin-bottom: 54px; }
       h2 {
         font-size: 22px;
         font-weight: 800;
@@ -111,7 +108,7 @@
         border-bottom: 1px solid var(--border);
         color: #f8fafc;
       }
-      h3 { font-size: 15px; font-weight: 700; margin: 18px 0 8px; color: #7dd3fc; }
+      h3 { font-size: 15px; font-weight: 700; margin: 20px 0 8px; color: #7dd3fc; }
       p { color: #cbd5e1; margin-bottom: 12px; font-size: 14px; }
       ul { padding-left: 20px; margin-bottom: 14px; color: #cbd5e1; font-size: 14px; }
       li { margin-bottom: 6px; }
@@ -134,7 +131,7 @@
       pre code { background: none; padding: 0; color: #e2e8f0; }
 
       .hero-card {
-        background: linear-gradient(135deg, rgba(56, 189, 248, 0.10), rgba(16, 22, 29, 0.95));
+        background: linear-gradient(135deg, rgba(56, 189, 248, 0.11), rgba(16, 22, 29, 0.96));
         border: 1px solid var(--border);
         border-radius: 14px;
         padding: 24px 26px;
@@ -149,6 +146,7 @@
       .badge.blue { border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
       .badge.green { border-color: rgba(74, 222, 128, 0.45); color: #86efac; }
       .badge.amber { border-color: rgba(251, 146, 60, 0.45); color: #fdba74; }
+      .badge.purple { border-color: rgba(192, 132, 252, 0.45); color: #d8b4fe; }
 
       .concept-box {
         background: var(--panel);
@@ -165,8 +163,8 @@
         border-top: 1px solid var(--border);
       }
 
-      .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 14px 0; }
-      .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 14px 0; }
+      .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin: 14px 0; }
+      .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0; }
 
       .card {
         background: var(--panel);
@@ -176,6 +174,77 @@
       }
       .card h4 { font-size: 14px; color: #f8fafc; margin-bottom: 6px; }
       .card p { font-size: 13px; margin-bottom: 0; color: var(--muted); }
+
+      .callout {
+        background: rgba(56, 189, 248, 0.08);
+        border-left: 3px solid var(--accent);
+        border-radius: 0 8px 8px 0;
+        padding: 12px 16px;
+        margin: 14px 0 18px;
+        font-size: 13.5px;
+        color: #dbeafe;
+      }
+
+      /* Visual Pipeline Diagram */
+      .pipeline-flow {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 12px;
+        margin: 16px 0 22px;
+      }
+      .pipe-stage {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-top: 3px solid var(--accent);
+        border-radius: 10px;
+        padding: 14px 15px;
+      }
+      .pipe-stage.rust { border-top-color: var(--amber); }
+      .pipe-stage.ph { border-top-color: var(--green); }
+      .pipe-stage.blender { border-top-color: var(--accent); }
+      .pipe-stage.runtime { border-top-color: var(--purple); }
+      .pipe-step {
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+      .pipe-stage h4 { font-size: 14px; color: #fff; margin-bottom: 6px; }
+      .pipe-stage p { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+      .pipe-out {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+        font-size: 11px;
+        color: #93c5fd;
+        background: rgba(0, 0, 0, 0.28);
+        padding: 6px 8px;
+        border-radius: 6px;
+      }
+
+      /* Render Graph Strip */
+      .render-graph {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin: 14px 0 20px;
+      }
+      .rg-node {
+        background: var(--panel-2);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        border-radius: 7px;
+        padding: 7px 11px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #e0f2fe;
+      }
+      .rg-node small { display: block; font-size: 10px; font-weight: 500; color: var(--muted); }
+      .rg-arrow { color: var(--accent); font-weight: 800; font-size: 14px; }
 
       .stat {
         background: var(--panel);
@@ -246,7 +315,7 @@
         <span class="dot"></span>
         <div>
           <h1>REALISM LAB DOCS</h1>
-          <small>Three.js · Blender 5 · Rust</small>
+          <small>Three.js · Blender 5.3 · Rust</small>
         </div>
       </div>
 
@@ -255,54 +324,65 @@
       <div class="nav-section">
         <h4>Overview</h4>
         <a href="#overview">Project &amp; Concept Art</a>
-        <a href="#controls">Controls &amp; Camera Modes</a>
+        <a href="#controls">Controls, Auto-Shot &amp; Cameras</a>
         <a href="#skills">3D Realism Skills Roadmap</a>
       </div>
 
       <div class="nav-section">
-        <h4>Realism &amp; Vocabulary</h4>
-        <a href="#vocabulary">Game Dev &amp; Blender Glossary</a>
-        <a href="#pipeline">Asset &amp; Shader Pipeline</a>
+        <h4>Asset &amp; Render Pipeline</h4>
+        <a href="#asset-pipeline">End-to-End Asset Pipeline</a>
+        <a href="#render-graph">Render Graph &amp; Custom GLSL</a>
+        <a href="#codebase">Codebase Architecture</a>
       </div>
 
       <div class="nav-section">
-        <h4>Systems &amp; QA</h4>
+        <h4>Technical Lingo &amp; Glossaries</h4>
+        <a href="#vocabulary">Realism Toggle Glossary</a>
+        <a href="#tech-lingo">Deep-Dive Technical Lingo</a>
+      </div>
+
+      <div class="nav-section">
+        <h4>Gameplay, AI &amp; QA</h4>
         <a href="#combat">Combat, 2-Bone IK &amp; Audio</a>
-        <a href="#swarm">16-Zombie Swarm Engine</a>
-        <a href="#qa">Performance &amp; Bug Hunt Log</a>
+        <a href="#swarm">16-Zombie Pooled Swarm AI</a>
+        <a href="#qa">Benchmarks &amp; 11-Bug Hunt Log</a>
         <a href="#commands">Build &amp; Re-Bake Commands</a>
       </div>
     </nav>
 
     <main>
+      <!-- 1. OVERVIEW -->
       <section id="overview">
         <div class="hero-card">
-          <h1>Warehouse 3D Realism Lab &amp; Zombie Swarm</h1>
+          <h1>Warehouse &amp; Harbor Docks — 3D Realism Lab</h1>
           <p>
-            An interactive Three.js PBR playground and playable Top-Down 3D tactical shooter combining
+            An interactive Three.js PBR rendering lab and playable Top-Down 3D tactical zombie shooter combining
             <strong>2K Poly Haven photogrammetry scans</strong>, <strong>Real-Time Planar Water Reflections</strong>,
-            <strong>Rust-baked procedural PBR maps</strong>, <strong>Blender 5.3 headless industrial props</strong>,
-            <strong>analytical 2-bone rifle IK</strong>, and a <strong>60+ FPS 16-zombie Boids swarm engine</strong>.
+            a <strong>zero-dependency Rust PBR texture baker</strong>, a <strong>headless Blender 5.3 modeling pipeline</strong>
+            (13 custom props + editable <code>.blend</code> files), <strong>analytical 2-bone rifle IK</strong>,
+            an <strong>outdoor harbor docks pier &amp; custom GLSL ocean sea</strong>, and a
+            <strong>60+ FPS 16-zombie Boids swarm engine</strong>.
           </p>
           <div class="badges">
-            <span class="badge blue">Three.js r172 + Vite</span>
-            <span class="badge green">61–68 FPS @ 16/16 Swarm</span>
-            <span class="badge amber">Rust 1024px PBR Baker</span>
-            <span class="badge blue">Blender 5.3 Headless Pipeline</span>
-            <span class="badge green">2K Poly Haven CC0 Scans + HDRI</span>
+            <span class="badge blue">Three.js r172 + WebGL2 + Vite</span>
+            <span class="badge green">60–68 FPS @ 16/16 Swarm</span>
+            <span class="badge amber">Rust 1024px Procedural Baker</span>
+            <span class="badge blue">Blender 5.3 Headless (13 GLBs)</span>
+            <span class="badge purple">20 GLBs · 35 PBR/HDRI Textures</span>
           </div>
         </div>
 
         <div class="concept-box">
           <img src="/concept-topdown.jpg" alt="Top-Down 3D Warehouse Concept Art" />
           <div class="concept-cap">
-            <strong>Visual Target Concept Art</strong> (<code>public/concept-topdown.jpg</code>) — Gritty abandoned warehouse with leaking overhead pipes, reflective puddles, cool fluorescent lamps, red emergency corner glow, tactical operator with volumetric flashlight, and shambling zombie.
+            <strong>Visual Target Concept Art</strong> (<code>public/concept-topdown.jpg</code>) — Gritty abandoned dockside warehouse with leaking overhead pipes, reflective puddles, cool fluorescent lamps vs. warm sodium fixtures, red emergency corner glow, tactical operator with volumetric flashlight, and shambling zombie.
           </div>
         </div>
       </section>
 
+      <!-- 2. CONTROLS & CAMERAS -->
       <section id="controls">
-        <h2>Controls &amp; Camera Modes</h2>
+        <h2>Controls, Auto-Shot &amp; Camera Modes</h2>
         <div class="grid-3">
           <div class="card">
             <h4>Top-Down 3D (Default)</h4>
@@ -310,64 +390,216 @@
           </div>
           <div class="card">
             <h4>Isometric 3/4</h4>
-            <p>Classic angled survival-horror camera matching the concept art composition with full overhead pipework visible.</p>
+            <p>Angled survival-horror perspective matching the concept art framing with full overhead pipework, outdoor shipping container, glowing exterior <code>EXIT</code> sign, and timber harbor pier visible.</p>
           </div>
           <div class="card">
             <h4>Orbit Inspect</h4>
-            <p>Free 360° camera auto-framed on the live action with obstacle-aware line-of-sight selection so columns never block the view.</p>
+            <p>Free 360° <code>OrbitControls</code> inspection camera auto-framed on the live action using 4-candidate ray-vs-AABB line-of-sight checks so support columns never occlude the view.</p>
           </div>
         </div>
 
         <table>
           <thead>
-            <tr><th>Input</th><th>Action</th><th>Details</th></tr>
+            <tr><th>Input</th><th>Action</th><th>Technical Behavior</th></tr>
           </thead>
           <tbody>
-            <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</td><td>Move</td><td>Momentum acceleration/deceleration + smooth circle-vs-AABB corner sliding around crates &amp; barrels.</td></tr>
-            <tr><td><kbd>Shift</kbd></td><td>Sprint</td><td>Cross-fades Mixamo Soldier from <code>Walk</code> to <code>Run</code> (<code>5.2 m/s</code>).</td></tr>
-            <tr><td><kbd>Space</kbd></td><td>Tactical Dodge</td><td>Quick burst evade (<code>9.6 m/s</code>, <code>0.21s</code> i-frames, <code>0.85s</code> cooldown) to escape zombie claw lunges.</td></tr>
-            <tr><td><kbd>Mouse</kbd> + <kbd>Hold Click</kbd></td><td>Aim &amp; Fire</td><td>Sweeps dynamic flashlight + stopping laser; tap or hold to fire (<code>165ms</code> carbine cadence) with shell casings &amp; hitmarkers.</td></tr>
-            <tr><td><kbd>Q</kbd> / <code>Auto-Shot</code></td><td>Toggle Auto-Shot</td><td>Enabled by default: automatically fires on unobstructed line-of-sight zombie targets (never through solid walls or in Orbit Inspect), yielding immediately to manual mouse aim.</td></tr>
-            <tr><td><kbd>F</kbd></td><td>Toggle Flashlight</td><td>Switches weapon SpotLight, Fresnel volumetric cone, and red laser sight.</td></tr>
+            <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</td><td>Move</td><td>Exponential-decay velocity smoothing (<code>1 - exp(-rate * dt)</code>) + circle-vs-AABB corner sliding against walls, crates, barrels, and the East loading bay doorframe.</td></tr>
+            <tr><td><kbd>Shift</kbd></td><td>Sprint</td><td>Cross-fades Mixamo Soldier from <code>Walk</code> to <code>Run</code> (<code>5.2 m/s</code>) with ground-velocity-locked playback speed and reverse-cycle backpedaling.</td></tr>
+            <tr><td><kbd>Space</kbd></td><td>Tactical Dodge</td><td>Parabolic crouch-dive burst (<code>9.6 m/s</code>, <code>0.21s</code> invulnerability frames / <em>i-frames</em>, <code>0.85s</code> cooldown).</td></tr>
+            <tr><td><kbd>Mouse</kbd> + <kbd>Hold Click</kbd></td><td>Aim &amp; Fire</td><td>Ray-plane intersection onto <code>y = 0</code>; clicking snaps facing cleanly onto target and fires at <code>165ms</code> carbine cadence. <strong>Shot-Facing Retention:</strong> after firing (manual or Auto-Shot), the character remains positioned facing the exact direction they shot—and hovering HUD panels never twists their aim—until you move the mouse over the 3D canvas again.</td></tr>
+            <tr><td><kbd>Q</kbd> / <code>Auto-Shot</code></td><td>Toggle Auto-Shot</td><td>Enabled by default: automatically fires on unobstructed line-of-sight targets (strictly rejects targets behind walls or crates, and pauses during Orbit Inspect).</td></tr>
+            <tr><td><kbd>F</kbd></td><td>Toggle Flashlight</td><td>Switches weapon <code>SpotLight</code>, custom GLSL Fresnel volumetric cone, and obstacle-stopping red laser sight.</td></tr>
             <tr><td><kbd>C</kbd></td><td>Cycle Camera</td><td>Cycles <code>Top-Down 3D</code> → <code>Isometric 3/4</code> → <code>Orbit Inspect</code> (or click HUD camera pills).</td></tr>
             <tr><td><kbd>Scroll</kbd> / <kbd>-</kbd><kbd>+</kbd></td><td>Camera Zoom</td><td>Zooms smoothly from close tactical (<code>8.5m</code>) out to wide warehouse + harbor docks overview (<code>32.0m</code>, default <code>21.5m</code>).</td></tr>
+            <tr><td><code>Go: Docks →</code></td><td>Zone Teleport</td><td>Instantly moves between the warehouse interior and the outdoor concrete dock apron &amp; timber pier (or simply walk out through the <code>5.6m</code> East <code>EXIT</code> bay).</td></tr>
           </tbody>
         </table>
       </section>
 
+      <!-- 3. SKILLS -->
       <section id="skills">
-        <h2>Skills Needed to Build Realistic 3D Games</h2>
+        <h2>Core Skills Used to Build Realistic 3D Games</h2>
         <div class="grid-2">
           <div class="card">
-            <h4>1. PBR Material Authoring</h4>
-            <p>Understanding dielectrics vs. conductors, roughness contrast (the #1 driver of realism), tangent-space normal maps, cavity AO, and wet-surface porosity darkening.</p>
+            <h4>1. Physically Based Rendering (PBR)</h4>
+            <p>Authoring physically plausible dielectrics vs. conductors, roughness contrast (the #1 driver of realism), tangent-space normal maps, cavity Ambient Occlusion, and wet-concrete porosity darkening.</p>
           </div>
           <div class="card">
             <h4>2. Lighting, IBL &amp; Color Management</h4>
-            <p>Pairing real 360° HDRI environment maps (<code>PMREMGenerator</code>) with motivated practical lights, complementary color temperatures, and ACES Filmic / AgX tone mapping.</p>
+            <p>Pairing real 360° HDRI Image-Based Lighting (<code>PMREMGenerator</code>) with motivated color-temperature contrast (cool cyan fluorescent vs. warm amber sodium), linear-space shading, and ACES Filmic tone mapping.</p>
           </div>
           <div class="card">
-            <h4>3. Shadows, AO &amp; Real-Time Reflections</h4>
-            <p>Tuning 2048px PCFSoftShadowMap bias/normalBias, real-time Screen-Space AO (<code>GTAOPass</code>), and custom GLSL Planar Reflections (<code>Reflector</code>) with Fresnel distortion.</p>
+            <h4>3. Real-Time Shadows, AO &amp; Planar Reflections</h4>
+            <p>Tuning 2048px <code>PCFSoftShadowMap</code> bias/normalBias, real-time Screen-Space AO (<code>GTAOPass</code>) with transparent-FX depth pre-pass exclusion, and single-pass <code>Reflector</code> planar water reflections.</p>
           </div>
           <div class="card">
-            <h4>4. 3D Modeling, Rigging &amp; Procedural IK</h4>
-            <p>Blender headless asset generation, clean UVs &amp; bevels, glTF/GLB skeletal animation state machines, and real-time 2-bone analytical arm IK + procedural damage flinches.</p>
+            <h4>4. 3D Modeling, Rigging &amp; Analytical IK</h4>
+            <p>Headless Blender <code>bpy</code> modeling with bevels &amp; UVs, glTF 2.0 skeletal animation blending, analytical 2-bone Law-of-Cosines arm IK, and layered procedural bone offsets (breathing, recoil, flinches).</p>
           </div>
           <div class="card">
-            <h4>5. Performance &amp; Object Pooling</h4>
-            <p>Pre-allocating rigged character pools via <code>SkeletonUtils.clone</code>, zero-allocation per-frame math loops, shared geometries, and throttled particle/decal budgets.</p>
+            <h4>5. Real-Time Performance &amp; Object Pooling</h4>
+            <p>Pre-allocating rigged pools via <code>SkeletonUtils.clone</code>, zero-allocation per-frame scratch vectors, shared geometries/materials, and capped particle/shell/decal ring buffers.</p>
           </div>
           <div class="card">
-            <h4>6. Tooling Automation (Rust + Python)</h4>
-            <p>Writing fast zero-dependency Rust procedural texture bakers and headless Blender <code>bpy</code> asset builders for deterministic, one-command asset pipelines.</p>
+            <h4>6. Deterministic Tooling (Rust + Python)</h4>
+            <p>Building reproducible one-command offline asset compilers: a pure-Rust 1024px PBR texture baker and a headless Blender Python prop &amp; scene exporter.</p>
           </div>
         </div>
       </section>
 
+      <!-- 4. END-TO-END ASSET PIPELINE -->
+      <section id="asset-pipeline">
+        <h2>End-to-End Asset Pipeline (How Every 3D Model &amp; Texture Is Made)</h2>
+        <p>
+          A professional 3D game never relies on a single ad-hoc workflow. Instead, raw sources flow through
+          <strong>four deterministic stages</strong>—procedural synthesis, photogrammetry ingestion, headless DCC
+          (<em>Digital Content Creation</em>) modeling, and runtime WebGL optimization—so any texture or prop can be
+          re-baked cleanly in seconds.
+        </p>
+
+        <div class="pipeline-flow">
+          <div class="pipe-stage rust">
+            <div class="pipe-step">Stage 1 · Procedural Maps</div>
+            <h4>Rust PBR Texture Baker</h4>
+            <p>Pure-Rust compiler (<code>tools/pbr-baker</code>) synthesizes seamlessly tileable 1024×1024 heightfields using 4D toroidal FBM &amp; Worley noise, then derives Sobel normal, roughness, metallic, and cavity AO maps.</p>
+            <div class="pipe-out">→ 22 PNG maps in public/textures/</div>
+          </div>
+          <div class="pipe-stage ph">
+            <div class="pipe-step">Stage 2 · Photogrammetry</div>
+            <h4>Poly Haven CC0 + Asset Forge</h4>
+            <p>Fetches real-world 2K scanned PBR sets, a 1K <code>.hdr</code> warehouse light probe, and 4 scanned props via <code>assets.json</code>, then runs headless Blender decimation, Y=0 pivot grounding, and texture packing.</p>
+            <div class="pipe-out">→ 12 JPG maps + 1 HDRI + 4 ph_*.glb</div>
+          </div>
+          <div class="pipe-stage blender">
+            <div class="pipe-step">Stage 3 · Headless 3D DCC</div>
+            <h4>Blender 5.3 Python Pipeline</h4>
+            <p><code>tools/blender/build_assets.py</code> constructs 13 industrial warehouse &amp; harbor props procedurally via <code>bpy</code> (bevels, UV projection, Principled BSDF), saving both editable <code>.blend</code> files and compressed binary <code>.glb</code> assets.</p>
+            <div class="pipe-out">→ 13 .glb + 13 .blend scenes</div>
+          </div>
+          <div class="pipe-stage runtime">
+            <div class="pipe-step">Stage 4 · Runtime Ingestion</div>
+            <h4>Three.js GLTFLoader &amp; Registry</h4>
+            <p>Loads rigged skeletal characters (<code>soldier_online</code>, <code>zombie_online</code>, <code>gun_online</code>) + 17 environment GLBs, builds UV2 channels for baked AO, clones a 16-zombie pool, and binds all materials to <code>PBRMaterialRegistry</code> for live hot-swapping.</p>
+            <div class="pipe-out">→ 50 HTTP 200 assets @ 60+ FPS</div>
+          </div>
+        </div>
+
+        <div class="callout">
+          <strong>Why binary <code>.glb</code> (glTF 2.0)?</strong> Think of <strong>glTF / GLB</strong> as the <em>"JPEG of 3D."</em> Unlike legacy <code>.obj</code> or <code>.fbx</code> formats, a single <code>.glb</code> file bundles vertex buffers, normals, tangents, UV sets, PBR metallic-roughness materials, skeletal armatures (skin weights + inverse bind matrices), and keyframe animation clips in a GPU-ready binary buffer that uploads directly into WebGL without heavy CPU parsing.
+        </div>
+
+        <h3>Complete Asset Inventory (20 GLB Models · 35 Texture/HDRI Files)</h3>
+        <table>
+          <thead>
+            <tr><th>Pipeline Source</th><th>Assets Produced</th><th>Key Technical Details</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Rust PBR Baker</strong><br /><code>tools/pbr-baker/src/main.rs</code></td>
+              <td><code>concrete/</code>, <code>corrugated/</code>, <code>wood/</code>, <code>rust_metal/</code> (albedo, normal, roughness, metallic, ao) + <code>water/normal.png</code>, <code>water/puddle_mask.png</code></td>
+              <td>Zero external crates (custom PNG CRC32/Deflate encoder). Uses seamless toroidal sampling so tiled concrete &amp; plank textures have zero visible seams; derives tangent-space normal maps from height gradients via a 3×3 Sobel kernel.</td>
+            </tr>
+            <tr>
+              <td><strong>Poly Haven CC0 Scans</strong><br /><code>assets.json</code></td>
+              <td><code>concrete_scanned/</code> (2K), <code>corrugated_scanned/</code> (2K), <code>rust_metal_scanned/</code> (2K), <code>hdri/warehouse.hdr</code> (1K), <code>ph_barrel.glb</code>, <code>ph_crate.glb</code>, <code>ph_wet_sign.glb</code>, <code>ph_ammo_box.glb</code></td>
+              <td>Real-world photogrammetry surfaces and equirectangular High Dynamic Range (HDR) environment lighting. Optimized via headless Blender to pack textures inside <code>.glb</code>, reduce triangle count for 60 FPS WebGL, and ground every prop's origin pivot to <code>Y = 0</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Blender 5.3 Headless <code>bpy</code></strong><br /><code>tools/blender/build_assets.py</code></td>
+              <td>13 models: <code>crate</code>, <code>pallet</code>, <code>lamp_fixture</code>, <code>pipe_valve</code>, <code>emergency_sconce</code>, <code>debris</code>, <code>rack_shelf</code>, <code>breaker_box</code>, <code>hardhat</code>, <code>shipping_container</code>, <code>dock_bollard</code>, <code>dock_lamp</code>, <code>dock_barge</code></td>
+              <td>Every prop is authored in metric units with beveled edges (so highlights catch real silhouettes instead of razor-sharp CGI corners), auto-unwrapped UVs, clean Principled BSDF materials, and archived as editable <code>.blend</code> scenes in <code>tools/blender/scenes/</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Online Rigged Characters</strong><br /><code>public/models/*_online.glb</code></td>
+              <td><code>soldier_online.glb</code> (2.1 MB, Mixamo rig: <code>Idle</code>, <code>Walk</code>, <code>Run</code>, <code>TPose</code>), <code>zombie_online.glb</code> (523 KB: <code>Shamble</code>, <code>Walk</code>, <code>Attack</code>, <code>Hit</code>, <code>Fall</code>), <code>gun_online.glb</code> (287 KB)</td>
+              <td>Skeletal <code>SkinnedMesh</code> assets driven by Three.js <code>AnimationMixer</code>. At startup, <code>zombie_online.glb</code> is cloned 16 times via <code>SkeletonUtils.clone()</code> (which rebinds each clone's bone hierarchy independently) while sharing GPU vertex buffers.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 5. RENDER GRAPH & SHADERS -->
+      <section id="render-graph">
+        <h2>Real-Time Render Graph &amp; Custom GLSL Shaders</h2>
+        <p>
+          Every single frame (16.6ms budget at 60 FPS), Three.js executes a multi-pass <strong>Render Graph</strong>
+          managed by <code>EffectComposer</code> with a Half-Float HDR render target so bright emissives and muzzle
+          flashes preserve values above <code>1.0</code> before tone mapping.
+        </p>
+
+        <div class="render-graph">
+          <div class="rg-node">1. Shadow Maps<small>2048px PCFSoft</small></div>
+          <span class="rg-arrow">→</span>
+          <div class="rg-node">2. Planar Reflector<small>1024px Mirror Pass</small></div>
+          <span class="rg-arrow">→</span>
+          <div class="rg-node">3. Main PBR Pass<small>RenderPass (HDR)</small></div>
+          <span class="rg-arrow">→</span>
+          <div class="rg-node">4. Screen-Space AO<small>GTAOPass (FX Hidden)</small></div>
+          <span class="rg-arrow">→</span>
+          <div class="rg-node">5. Selective Bloom<small>UnrealBloom (&gt;1.35)</small></div>
+          <span class="rg-arrow">→</span>
+          <div class="rg-node">6. Film Grade<small>Grain + Chromatic</small></div>
+          <span class="rg-arrow">→</span>
+          <div class="rg-node">7. ACES Output<small>Tone Map → sRGB</small></div>
+        </div>
+
+        <h3>Why Wrapping <code>gtaoPass.render</code> Matters (Depth Pre-Pass Exclusion)</h3>
+        <p>
+          Three.js's <code>GTAOPass</code> (<em>Ground-Truth Ambient Occlusion</em>) renders the entire scene a second
+          time using <code>scene.overrideMaterial</code> to build a screen-space depth &amp; normal buffer. Because an
+          override material ignores individual <code>material.transparent</code> flags, any transparent smoke sprite,
+          tracer beam, volumetric light cone, or floor puddle plane gets rasterized as an <strong>opaque solid quad</strong>—creating
+          ugly black AO boxes around gun smoke and dark triangular cuts across puddles! Our wrapper hides
+          <code>warehouse.noAOMeshes</code> and <code>fxOverlayGroup</code> for the duration of <code>gtaoPass.render</code>,
+          then immediately restores visibility so GTAO shades only true solid 3D geometry.
+        </p>
+
+        <h3>4 Custom GLSL Shaders Written for This Scene</h3>
+        <div class="grid-2">
+          <div class="card">
+            <h4>1. Real-Time Planar Puddle Shader (<code>src/warehouse.js</code>)</h4>
+            <p>Samples a single shared 1024px <code>Reflector</code> mirror buffer across all 3 puddles in one render pass, perturbs UVs with scrolling tangent normals + expanding concentric leak ripples, blends reflections via a <strong>Schlick Fresnel</strong> grazing curve, and fades borders smoothly using radial masking.</p>
+          </div>
+          <div class="card">
+            <h4>2. Custom 3D Harbor Ocean Sea (<code>src/warehouse.js</code>)</h4>
+            <p>Vertex shader displaces a subdivided sea mesh with multi-directional layered sine/Gerstner swells; fragment shader computes analytical wave normals, deep harbor water absorption, moonlight &amp; sodium dock-lamp GGX-style specular glints, distance fog, and animated white shoreline foam lapping against the pier pilings and seawall.</p>
+          </div>
+          <div class="card">
+            <h4>3. Volumetric Fresnel Light Shafts (<code>src/main.js</code> &amp; <code>src/warehouse.js</code>)</h4>
+            <p>Replaces harsh opaque light cones with additive soft-edge shafts using <code>pow(abs(dot(viewDir, normal)), p)</code> Fresnel edge falloff, axial distance attenuation, and subtle animated dust turbulence.</p>
+          </div>
+          <div class="card">
+            <h4>4. Cinematic Film Grade Post-Pass (<code>src/main.js</code>)</h4>
+            <p>Full-screen <code>ShaderPass</code> applying subtle edge vignette, dynamic radial chromatic aberration (spikes cleanly when hit by a zombie claw), shadow/highlight teal-amber split toning, and high-frequency temporal film grain.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. CODEBASE ARCHITECTURE -->
+      <section id="codebase">
+        <h2>Codebase Architecture</h2>
+        <table>
+          <thead>
+            <tr><th>File / Folder</th><th>Responsibility</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>src/main.js</code></td><td>WebGL2 renderer, <code>EffectComposer</code> pipeline + <code>GTAOPass</code> exclusion hook, operator locomotion &amp; shot-facing retention, analytical 2-Bone Arm IK, procedural soldier flinch/downed pose, ballistic raycasting, Auto-Shot, shell casings, radial starburst muzzle flash, shared blood decals, and 3-way camera rig.</td></tr>
+            <tr><td><code>src/warehouse.js</code></td><td>Warehouse interior + open <code>5.6m</code> East Loading Bay Outlet with dual-sided glowing <code>EXIT</code> signage, concrete dock apron, weathered timber pier on pilings, shipping container, mooring bollards, sodium dock lamps, bobbing workboat, sparking breaker box, wet bootprints, planar puddles, and custom GLSL 3D sea.</td></tr>
+            <tr><td><code>src/swarm.js</code></td><td><code>ZombieSwarmManager</code>: pre-allocated 16-zombie <code>SkeletonUtils.clone</code> pool, 3 archetypes (<em>Shambler</em> with hard-hat, <em>Runner</em>, <em>Brute</em> with armor), Boids separation + 2-iteration hard positional relaxation, flank-ring encirclement, doorway funneling, anti-stuck tangent detour, and Wave Director.</td></tr>
+            <tr><td><code>src/textures.js</code></td><td><code>PBRMaterialRegistry</code> managing live toggles of Albedo/Normal/Roughness/Metallic/AO, UV2 setup, sRGB vs. Linear color-space assignment, and zero-reload hot-swapping between 2K Poly Haven scans and Rust procedural maps.</td></tr>
+            <tr><td><code>src/audio.js</code></td><td>Zero-dependency procedural Web Audio synthesizer (<code>AudioContext</code> oscillators + filtered noise bursts for carbine shots with concrete slapback echo, wet hitmarker thuds, ricochets, zombie claw hits, dodge whoosh, and puddle splashes).</td></tr>
+            <tr><td><code>src/vocab.js</code></td><td>Interactive Vocabulary Inspector dictionary powering live plain-English / Three.js / Blender tooltips on hover or toggle.</td></tr>
+            <tr><td><code>tools/pbr-baker/src/main.rs</code></td><td>Zero-dependency Rust procedural texture baker generating tileable 1024px concrete, corrugated steel, wood, rust metal, water ripple normal, and organic puddle alpha mask PNGs.</td></tr>
+            <tr><td><code>tools/blender/build_assets.py</code></td><td>Headless Blender 5.3 <code>bpy</code> pipeline exporting all 13 warehouse &amp; harbor props (<code>.glb</code>) plus editable <code>.blend</code> project files in <code>tools/blender/scenes/</code>.</td></tr>
+            <tr><td><code>assets.json</code></td><td>Poly Haven CC0 manifest fetched &amp; optimized via <code>asset-forge</code> (<code>warehouse.hdr</code>, 2K surface scans, <code>ph_barrel</code>, <code>ph_crate</code>, <code>ph_wet_sign</code>, <code>ph_ammo_box</code>).</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 7. REALISM TOGGLE GLOSSARY -->
       <section id="vocabulary">
-        <h2>3D Realism Vocabulary (Plain English → Game Dev → Blender)</h2>
-        <p>Every toggle inside the live app's <strong>Realism Controls</strong> sidebar corresponds to one of these core graphics concepts:</p>
+        <h2>Realism Controls Glossary (Plain English → Game Dev → Blender)</h2>
+        <p>Every checkbox in the live app's <strong>Realism Controls</strong> sidebar toggles one of these real-time rendering pillars:</p>
         <table>
           <thead>
             <tr><th>Plain English ("What You Mean")</th><th>Game Dev / Three.js Term</th><th>In Blender</th></tr>
@@ -375,83 +607,119 @@
           <tbody>
             <tr><td>Real scanned concrete/rust vs. math textures</td><td><strong>2K Photogrammetry Scans</strong> (2048px diffuse/normal/rough/AO)</td><td>Swap procedural Noise nodes for real 2K–4K Image Texture sets</td></tr>
             <tr><td>Raw paint/surface color without baked shadows</td><td><strong>Albedo / Base Color</strong> (<code>material.map</code>, sRGB)</td><td><code>Image Texture (sRGB)</code> → <code>Principled BSDF [Base Color]</code></td></tr>
-            <tr><td>Bumpy cracks &amp; wood grain without millions of polys</td><td><strong>Normal Map (Tangent Space)</strong> (<code>normalMap</code>, linear)</td><td><code>Image Texture (Non-Color)</code> → <code>Normal Map</code> → <code>[Normal]</code></td></tr>
-            <tr><td>Chalky rust vs. glossy damp concrete</td><td><strong>Roughness Map</strong> (<code>0</code> = mirror, <code>1</code> = matte)</td><td><code>Image Texture (Non-Color)</code> → <code>[Roughness]</code></td></tr>
-            <tr><td>Bare steel reflects like metal; rust/wood does not</td><td><strong>Metallic / Metalness Map</strong> (<code>0</code> dielectric, <code>1</code> metal)</td><td><code>Image Texture (Non-Color)</code> → <code>[Metallic]</code></td></tr>
+            <tr><td>Bumpy cracks &amp; wood grain without millions of polys</td><td><strong>Normal Map (Tangent Space)</strong> (<code>normalMap</code>, Linear)</td><td><code>Image Texture (Non-Color)</code> → <code>Normal Map</code> → <code>[Normal]</code></td></tr>
+            <tr><td>Chalky rust vs. glossy damp concrete</td><td><strong>Roughness Map</strong> (<code>0</code> = mirror, <code>1</code> = matte, Linear)</td><td><code>Image Texture (Non-Color)</code> → <code>[Roughness]</code></td></tr>
+            <tr><td>Bare steel reflects like metal; rust/wood does not</td><td><strong>Metallic / Metalness Map</strong> (<code>0</code> dielectric, <code>1</code> conductor)</td><td><code>Image Texture (Non-Color)</code> → <code>[Metallic]</code></td></tr>
             <tr><td>Soft dark crevice shading in cracks &amp; plank gaps</td><td><strong>Baked Ambient Occlusion (AO)</strong> (<code>aoMap</code> on <code>uv2</code>)</td><td>Bake <code>Ambient Occlusion</code> pass or Shader AO node</td></tr>
             <tr><td>Crates, boots, and walls feel grounded on the floor</td><td><strong>Real-Time Screen-Space AO (GTAO)</strong> (<code>GTAOPass</code>)</td><td>EEVEE Raytracing / Fast GI Ambient Occlusion</td></tr>
-            <tr><td>Moving characters cast grounded soft shadows</td><td><strong>Dynamic Soft Shadows (PCF)</strong> (2048px <code>PCFSoftShadowMap</code>)</td><td>Cycles raytraced shadows (Light Radius = softness)</td></tr>
+            <tr><td>Moving characters cast grounded soft shadows</td><td><strong>Dynamic Soft Shadows (PCF)</strong> (2048px <code>PCFSoftShadowMap</code>)</td><td>Cycles raytraced shadows (Light Radius = penumbra softness)</td></tr>
             <tr><td>Metal &amp; armor reflect the real warehouse around them</td><td><strong>IBL / HDRI Environment</strong> (<code>RGBELoader</code> + <code>PMREMGenerator</code>)</td><td>World Shader → <code>Environment Texture (.hdr)</code></td></tr>
-            <tr><td>Puddles mirror the actual moving soldier, zombie &amp; crates</td><td><strong>Real-Time Planar Reflections</strong> (<code>Reflector</code> + GLSL Fresnel)</td><td>Cycles reflections or EEVEE <code>Reflection Plane</code> probe</td></tr>
-            <tr><td>Wet concrete rim around puddles looks darker &amp; glossier</td><td><strong>Porosity / Wetness Mask</strong> (darkened albedo + satin roughness)</td><td>Multiply Base Color ~0.45 + lower Roughness in puddle mask</td></tr>
+            <tr><td>Puddles mirror the actual moving soldier, zombie &amp; crates</td><td><strong>Real-Time Planar Reflections</strong> (<code>Reflector</code> + GLSL Fresnel)</td><td>Cycles glossy rays or EEVEE <code>Reflection Plane</code> probe</td></tr>
+            <tr><td>Wet concrete rim around puddles looks darker &amp; glossier</td><td><strong>Porosity / Wetness Mask</strong> (darkened albedo + satin roughness)</td><td>Multiply Base Color ~0.45 + lower Roughness via mask</td></tr>
             <tr><td>Flashlight beam visible in dusty air without hard cone edges</td><td><strong>Volumetric Fog + GLSL Fresnel Shafts</strong> (<code>FogExp2</code> + shader)</td><td><code>Principled Volume</code> / <code>Volume Scatter</code></td></tr>
-            <tr><td>Movie-camera contrast instead of blown-out CGI</td><td><strong>ACES Filmic Tone Mapping + Selective HDR Bloom + Cinematic Film Grade</strong></td><td>Color Management → <code>AgX</code>/<code>Filmic</code> + Compositor <code>Glare</code>, Color Balance &amp; Film Grain</td></tr>
+            <tr><td>Movie-camera contrast instead of blown-out CGI</td><td><strong>ACES Filmic Tone Mapping + Selective HDR Bloom + Film Grade</strong></td><td>Color Management → <code>AgX</code>/<code>Filmic</code> + Compositor <code>Glare</code> &amp; Grain</td></tr>
           </tbody>
         </table>
       </section>
 
-      <section id="pipeline">
-        <h2>Asset &amp; Code Architecture</h2>
+      <!-- 8. DEEP-DIVE TECHNICAL LINGO -->
+      <section id="tech-lingo">
+        <h2>Deep-Dive Technical Lingo Explained (So You Can Speak Graphics Engineering)</h2>
+        <p>
+          Below is every core engineering term used across our codebase, shaders, and bug fixes—translated into plain English
+          so you know exactly what each concept means and where it lives in this project.
+        </p>
+
+        <h3>PBR, Materials &amp; Color Space</h3>
         <table>
           <thead>
-            <tr><th>File / Folder</th><th>Role</th></tr>
+            <tr><th>Technical Term</th><th>Plain-English Meaning</th><th>How We Used It Here</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>src/main.js</code></td><td>Three.js renderer, EffectComposer (<code>RenderPass → GTAOPass → UnrealBloomPass → OutputPass</code>), 2-Bone Analytical Arm IK, procedural soldier flinch/downed pose, ballistic raycasting, shell casings, blood decals, and 3-way camera system.</td></tr>
-            <tr><td><code>src/warehouse.js</code></td><td>Warehouse interior + open <code>5.6m</code> East Loading Bay Outlet leading out to the Harbor Docks concrete apron, weathered timber pier on pilings, shipping container, mooring bollards, sodium dock lamps, bobbing workboat, and custom GLSL 3D rolling ocean sea with shoreline foam.</td></tr>
-            <tr><td><code>src/swarm.js</code></td><td><code>ZombieSwarmManager</code>: pre-allocated 16-zombie <code>SkeletonUtils.clone</code> pool, 3 archetypes, Boids separation + 2-iteration hard positional relaxation, flank-ring encirclement, anti-stuck tangent steering, chain-aggro, and Wave Director.</td></tr>
-            <tr><td><code>src/textures.js</code></td><td><code>PBRMaterialRegistry</code> managing live toggles of Albedo/Normal/Roughness/Metallic/AO + live hot-swapping between 2K Poly Haven scans and Rust procedural textures.</td></tr>
-            <tr><td><code>src/audio.js</code></td><td>Zero-dependency procedural Web Audio synthesizer (carbine shot + concrete slapback, wet hitmarker thud, ricochet, zombie claw hurt, dodge whoosh, puddle splash).</td></tr>
-            <tr><td><code>src/vocab.js</code></td><td>Interactive Vocabulary Inspector dictionary powering live plain-English / Three.js / Blender tooltips.</td></tr>
-            <tr><td><code>tools/pbr-baker/src/main.rs</code></td><td>Zero-dependency Rust procedural texture baker generating tileable 1024px concrete, corrugated steel, wood, rust metal, water ripple normal, and organic puddle alpha mask PNGs.</td></tr>
-            <tr><td><code>tools/blender/build_assets.py</code></td><td>Headless Blender 5.3 <code>bpy</code> pipeline exporting industrial props (<code>crate</code>, <code>pallet</code>, <code>lamp_fixture</code>, <code>pipe_valve</code>, <code>emergency_sconce</code>, <code>debris</code>) plus editable <code>.blend</code> files in <code>tools/blender/scenes/</code>.</td></tr>
-            <tr><td><code>assets.json</code></td><td>Poly Haven CC0 asset manifest fetched &amp; Blender-optimized via <code>asset-forge</code> (<code>warehouse.hdr</code>, <code>ph_barrel</code>, <code>ph_crate</code>, <code>ph_wet_sign</code>, <code>ph_ammo_box</code>).</td></tr>
+            <tr><td><strong>sRGB vs. Linear Color Space</strong></td><td>Monitor colors (sRGB) are gamma-curved for human eyes, while lighting math must happen in Linear space. Data maps (Normal, Roughness, Metallic, AO) must <em>never</em> be gamma-corrected.</td><td><code>albedo.colorSpace = THREE.SRGBColorSpace</code> while all data maps stay Linear (<code>NoColorSpace</code>); <code>OutputPass</code> converts the final HDR linear frame to sRGB.</td></tr>
+            <tr><td><strong>Dielectric vs. Conductor (Metalness)</strong></td><td>Insulators (concrete, wood, skin, painted rust) reflect white specular light at ~4% (<code>metalness = 0</code>); bare metals (steel pipes, shell casings, rifle barrel) tint reflections with their base color (<code>metalness = 1</code>).</td><td><code>rust_metal</code> masks bare steel rims at <code>1.0</code> and oxidized flaky rust at <code>0.0</code>, giving realistic dual-material wear on barrels and valves.</td></tr>
+            <tr><td><strong>Specular Lobe &amp; Microfacet Roughness (GGX)</strong></td><td>Microscopic surface bumps scatter light into a cone (the <em>specular lobe</em>). Low roughness creates a tiny, blinding mirror highlight; higher roughness spreads it softly.</td><td>Raising <code>wetHaloMat.roughness</code> to <code>0.36</code> and <code>bloodDecalMat.roughness</code> to <code>0.48</code> eliminated blown-out white glare hotspots under overhead lamps.</td></tr>
+            <tr><td><strong>Porosity Darkening</strong></td><td>Porous materials like concrete darken when wet because water fills microscopic air pockets, trapping light internally before it escapes.</td><td>Our puddle halos darken surrounding concrete albedo while dropping roughness for realistic damp damp-rim transitions.</td></tr>
+            <tr><td><strong>UV / UV2 Channels</strong></td><td>2D coordinates mapping a flat texture onto 3D triangles. Three.js requires a second set (<code>uv2</code>) specifically for baked <code>aoMap</code> / lightmap sampling.</td><td><code>src/textures.js</code> and <code>src/warehouse.js</code> automatically duplicate <code>uv</code> → <code>uv2</code> on procedural &amp; imported meshes so baked AO always renders.</td></tr>
+            <tr><td><strong>Fresnel Effect (Schlick)</strong></td><td>All surfaces become more mirror-like when viewed at shallow grazing angles (like looking across a wet road or ocean).</td><td>Drives both our planar puddle reflections (mirror-bright at grazing angles, see-through when looking straight down) and soft-edged volumetric light cones.</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Lighting, Shadows &amp; Post-Processing</h3>
+        <table>
+          <thead>
+            <tr><th>Technical Term</th><th>Plain-English Meaning</th><th>How We Used It Here</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>IBL &amp; PMREM CubeMap</strong></td><td><em>Image-Based Lighting</em> lights the whole scene from a 360° photo (<code>.hdr</code>). <em>PMREM</em> pre-blurs that photo into mip-levels so rough surfaces get blurry reflections and smooth metals get crisp ones.</td><td><code>RGBELoader</code> loads <code>warehouse.hdr</code> and compiles it once via <code>PMREMGenerator.fromEquirectangular()</code> into <code>scene.environment</code>.</td></tr>
+            <tr><td><strong>PCF Soft Shadow Maps &amp; Shadow Bias</strong></td><td><em>Percentage-Closer Filtering</em> samples neighboring depth texels to blur jagged shadow edges. <code>bias</code> / <code>normalBias</code> nudge depth comparisons to prevent <em>shadow acne</em> (striped self-shadowing artifacts).</td><td>2048×2048 <code>PCFSoftShadowMap</code> on the key warehouse lamps and player flashlight with tuned <code>normalBias</code>.</td></tr>
+            <tr><td><strong>GTAO &amp; Depth Pre-Pass Override</strong></td><td><em>Ground-Truth Ambient Occlusion</em> darkens tight corners in screen space using a depth/normal pre-pass rendered with <code>scene.overrideMaterial</code>.</td><td>Wrapped <code>gtaoPass.render</code> to hide <code>fxOverlayGroup</code> &amp; <code>warehouse.noAOMeshes</code> during the override pass so transparent smoke/puddles never cast black AO squares.</td></tr>
+            <tr><td><strong>HDR Pipeline &amp; ACES Filmic Tone Mapping</strong></td><td><em>High Dynamic Range</em> lets lights exceed brightness <code>1.0</code>. <em>Tone Mapping</em> gracefully compresses HDR values into monitor-displayable <code>0..1</code> LDR without harsh clipping.</td><td><code>UnrealBloomPass</code> triggers only above HDR threshold <code>1.35</code> (emissive lamps, EXIT sign, muzzle flash), then <code>ACESFilmicToneMapping</code> grades the final frame like cinema film.</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Rigging, Animation, AI &amp; Performance</h3>
+        <table>
+          <thead>
+            <tr><th>Technical Term</th><th>Plain-English Meaning</th><th>How We Used It Here</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>SkinnedMesh, Bone Hierarchy &amp; Weight Painting</strong></td><td>A mesh whose vertices deform smoothly according to weighted influence from a hierarchical skeleton (<code>Hips → Spine → Arm → Hand</code>).</td><td>Both <code>soldier_online.glb</code> and <code>zombie_online.glb</code> are GPU-skinned armatures updated by <code>AnimationMixer</code> every frame.</td></tr>
+            <tr><td><strong>Analytical 2-Bone IK (Law of Cosines)</strong></td><td><em>Inverse Kinematics</em> solves joint angles backward from a target hand position (instead of forward from the shoulder). The analytical 2-bone solution uses exact trigonometry + a <em>pole vector</em> (elbow aim hint) in constant O(1) time.</td><td><code>solveTwoBoneIK()</code> locks both Soldier hands onto the rifle's pistol grip and foregrip every frame through breathing, recoil, dodge dives, and flinches.</td></tr>
+            <tr><td><strong>Quaternion Slerp &amp; Delta-Time Smoothing</strong></td><td>Quaternions represent 3D rotations without <em>gimbal lock</em>. Framing smoothing with <code>1 - exp(-k * dt)</code> keeps turning, movement, and camera follow identical at 30, 60, or 144 Hz.</td><td>Used for operator yaw turning, spine counter-twist, camera chase damping, and bone flinch blends.</td></tr>
+            <tr><td><strong>Ray-vs-AABB Slab Intersection</strong></td><td>Fast mathematical test checking whether a 3D ray hits an <em>Axis-Aligned Bounding Box</em> (crate, wall, shipping container) and at what exact distance <code>t</code>.</td><td><code>intersectRayAABB2D()</code> powers obstacle-stopping bullet rays, laser sight termination, Auto-Shot wall-occlusion checks, and Orbit Inspect anti-column framing.</td></tr>
+            <tr><td><strong>Object Pooling &amp; Zero-Allocation Loop</strong></td><td>Pre-creating objects once at startup and recycling them instead of calling <code>new</code> / garbage-collecting mid-game, eliminating frame-time stutters.</td><td>All 16 rigged zombies (<code>SkeletonUtils.clone</code>), shell casings, blood decals, and scratch <code>THREE.Vector3</code> math objects are pooled/reused across frames.</td></tr>
+            <tr><td><strong>Boids Flocking &amp; Positional Relaxation (PBD)</strong></td><td>Steering forces (separation + goal seeking + flank ring) guide crowds organically, followed by a 2-iteration <em>Position-Based Dynamics</em> pairwise push-out pass that guarantees zero overlap.</td><td>Prevents 16 zombies from merging into a single blob or clipping into crates, and enforces a <code>2.4m</code> standoff ring while the player is downed.</td></tr>
+            <tr><td><strong>Hitstop (Impact Freeze-Frame)</strong></td><td>Pausing simulation for <code>20–35ms</code> on a lethal hit so the brain registers heavy kinetic impact.</td><td>Triggered selectively on zombie kills (<code>28ms</code>) while keeping rapid sustained auto-fire completely stutter-free.</td></tr>
           </tbody>
         </table>
       </section>
 
+      <!-- 9. COMBAT, IK & AUDIO -->
       <section id="combat">
-        <h2>Combat Feel, 2-Bone Arm IK &amp; Damage Feedback</h2>
+        <h2>Combat Feel, 2-Bone Arm IK &amp; Procedural Audio</h2>
         <ul>
-          <li><strong>Directional Locomotion &amp; Zero Foot-Skating</strong>: Movement dot/cross-product relative to aim facing automatically reverses <code>Walk</code>/<code>Run</code> when backpedaling, matches playback speed to ground velocity, rotates lower-body hips toward strafe travel while counter-twisting <code>Spine</code>/<code>Spine1</code> onto target, adds athletic strafe/acceleration lean, and plays a crouching dive-dash on <code>Space</code> dodge.</li>
-          <li><strong>Analytical 2-Bone Arm IK (<code>solveTwoBoneIK</code>)</strong>: Solves world-space delta quaternions for <code>mixamorigRightArm → RightForeArm → RightHand</code> and <code>mixamorigLeftArm → LeftForeArm → LeftHand</code> every frame after <code>opMixer.update(dt)</code> so both hands stay physically locked to the rifle's pistol grip and foregrip through breathing sway, shoulder-punch recoil, dodge tuck, and damage flinches.</li>
-          <li><strong>Zombie Secondary Bone Layer &amp; Synced Claw Swings</strong>: Archetype-tuned gait speeds (frantic <code>1.52×</code> Runners, stomping <code>0.72×</code> Brutes), procedural <code>head</code> eerie twitches, snarling <code>jaw</code> snaps during attacks, directional left/right bullet hit twists, smooth rising spawn emergence, and claw damage synced directly to the <code>Attack</code> clip apex (~46%).</li>
-          <li><strong>Ballistic Juice</strong>: Obstacle-aware raycasting (bullets spark on crates/barrels), spinning brass shell casings bouncing on concrete, 3D muzzle flash star + dynamic warm muzzle &amp; impact lights, directional blood spray + wet concrete blood decals, hitstop micro-freeze (<code>20–40ms</code>), and screen-space red/gold <code>×</code> hitmarkers.</li>
-          <li><strong>Enemy Hit Feedback on Player</strong>: Crimson screen-edge vignette pulse, directional knockback + camera jolt, red armor flash, procedural skeletal upper-body spine/head flinch animation, downed kneeling collapse at <code>0 HP</code> with <code>2.2s</code> post-recovery shield + radial swarm scatter, and automatic health regeneration after <code>4s</code> safe.</li>
+          <li><strong>Directional Locomotion &amp; Zero Foot-Skating</strong>: Dot/cross products between velocity and aim vector automatically reverse <code>Walk</code>/<code>Run</code> playback when backpedaling, lock animation speed to ground velocity, yaw hips toward strafe travel while counter-twisting <code>Spine</code>/<code>Spine1</code> onto target, lean into acceleration, and execute a crouching dive-dash on <code>Space</code>.</li>
+          <li><strong>Shot-Facing Retention &amp; HUD Isolation</strong>: Clicking to fire snaps cleanly onto target, records <code>lastShotYaw</code>, and keeps the soldier positioned facing the exact direction they just shot (even after Auto-Shot kills a zombie or while hovering/clicking HUD panels) until you intentionally move the mouse across the 3D canvas.</li>
+          <li><strong>Analytical 2-Bone Arm IK (<code>solveTwoBoneIK</code>)</strong>: Solves world-space delta quaternions for both <code>RightArm → ForeArm → Hand</code> and <code>LeftArm → ForeArm → Hand</code> after <code>opMixer.update(dt)</code>, then runs both manual and Auto-Shot raycasts <em>after</em> <code>operator.updateMatrixWorld(true)</code> so tracers never lag 1 frame behind the muzzle.</li>
+          <li><strong>Zombie Secondary Bone Layer &amp; Synced Claw Swings</strong>: Archetype-tuned gait speeds (frantic <code>1.52×</code> Runners, stomping <code>0.72×</code> Brutes), procedural <code>head</code> twitches, snarling <code>jaw</code> snaps during lunges, directional left/right bullet twists, smooth rising spawn emergence, and claw damage synced to the <code>Attack</code> clip apex (~46%).</li>
+          <li><strong>Ballistic Feedback &amp; Procedural Web Audio</strong>: Radial starburst muzzle flash + warm dynamic muzzle &amp; impact lights, spinning brass shell casings, shared matte-wet crimson blood decals, screen-space red/gold <code>×</code> hitmarkers, crimson hurt vignette + chromatic aberration spike, procedural skeletal flinch + kneeling downed recovery with <code>2.2s</code> shield, and zero-dependency synthesized SFX.</li>
         </ul>
       </section>
 
+      <!-- 10. SWARM ENGINE -->
       <section id="swarm">
         <h2>16-Zombie Pooled Swarm Engine</h2>
         <div class="grid-3">
           <div class="card">
             <h4>Shambler</h4>
-            <p><code>1.04×</code> scale · <strong>3 HP</strong> · <code>0.72–1.28 m/s</code> · <code>-18 HP</code> claw strike. Forms the core wave pressure.</p>
+            <p><code>1.04×</code> scale · <strong>3 HP</strong> · <code>0.72–1.28 m/s</code> · <code>-18 HP</code> claw strike · Blender yellow hard-hat prop. Forms core wave pressure.</p>
           </div>
           <div class="card">
             <h4>Runner</h4>
-            <p><code>0.94×</code> scale · <strong>2 HP</strong> · <code>1.35–2.05 m/s</code> · <code>-14 HP</code>. Crimson-stained fast flanker introduced in Wave 2.</p>
+            <p><code>0.94×</code> scale · <strong>2 HP</strong> · <code>1.35–2.05 m/s</code> · <code>-14 HP</code> · Crimson eyes &amp; blood-sheen skin. Fast flanker introduced in Wave 2.</p>
           </div>
           <div class="card">
             <h4>Brute</h4>
-            <p><code>1.26×</code> scale · <strong>6 HP</strong> · <code>0.62–0.96 m/s</code> · <code>-28 HP</code>. High knockback resistance, purple HP bar, Wave 3+.</p>
+            <p><code>1.26×</code> scale · <strong>6 HP</strong> · <code>0.62–0.96 m/s</code> · <code>-28 HP</code> · Purple eyes &amp; steel shoulder plates, high knockback resistance, Wave 3+.</p>
           </div>
         </div>
         <ul>
-          <li><strong>Zero-Allocation Loop</strong>: All 16 skinned zombies are cloned once via <code>SkeletonUtils.clone</code> at startup; corpses dwell for <code>2.45s</code>, sink cleanly over <code>0.55s</code>, call <code>mixer.stopAllAction()</code>, and return to the pool with zero GC spikes.</li>
-          <li><strong>Anti-Stacking Relaxation</strong>: After Boids separation + flank-ring steering + anti-stuck obstacle tangent detour, a 2-iteration hard positional relaxation pass guarantees zero zombie-on-zombie overlap, zero crate clipping, and a <code>2.4m</code> standoff ring if the operator is downed.</li>
+          <li><strong>Clean Pool Recycling</strong>: All 16 skinned zombies are cloned once at startup; corpses dwell for <code>2.45s</code>, sink cleanly over <code>0.55s</code>, execute <code>mixer.stopAllAction()</code> + weight reset, and return to the pool with zero GC spikes.</li>
+          <li><strong>Doorway Funneling &amp; Anti-Stacking</strong>: Zombies navigate seamlessly between the warehouse interior and the outdoor harbor docks through the <code>5.6m</code> East loading bay using obstacle-tangent detour steering plus a 2-iteration hard positional relaxation pass.</li>
         </ul>
       </section>
 
+      <!-- 11. QA & BUG HUNT LOG -->
       <section id="qa">
-        <h2>QA Performance Benchmarks &amp; Bug Hunt Log</h2>
+        <h2>QA Performance Benchmarks &amp; 11-Bug Hunt Log</h2>
         <div class="grid-3">
           <div class="stat"><div class="val">61–68 FPS</div><div class="lbl">16/16 Swarm · Full Realism (1440×900)</div></div>
           <div class="stat"><div class="val">68–82 FPS</div><div class="lbl">Wave 1 · Full Realism (1440×900)</div></div>
           <div class="stat"><div class="val">0 Errors</div><div class="lbl">Console / WebGL &amp; 50/50 HTTP 200</div></div>
         </div>
 
-        <h3>10 Bugs Caught &amp; Fixed During Stress Testing &amp; Visual QA</h3>
+        <h3>11 Bugs Caught &amp; Fixed During Stress Testing &amp; Visual QA</h3>
         <table>
           <thead>
             <tr><th>#</th><th>Issue Discovered</th><th>Root Cause &amp; Verified Fix</th><th>Status</th></tr>
@@ -460,29 +728,31 @@
             <tr><td>1</td><td>Recycled pool zombies stuck lying horizontally in <code>Fall</code> pose</td><td><code>clampWhenFinished</code> kept <code>Fall</code> blended at weight 1.0 on slot reuse. Added <code>mixer.stopAllAction()</code> + weight reset + <code>mixer.update(0)</code> on spawn/recycle/preview toggle.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>2</td><td>Instant re-down loop when surrounded at 0 HP</td><td>Added <code>2.4m</code> downed standoff ring, <code>2.2s</code> post-recovery invulnerability (<code>SHIELDED</code>), and radial shockwave scatter (<code>scatterAwayFrom()</code>).</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>3</td><td>Dense 16-zombie overlap &amp; crate/barrel clipping</td><td>Added a 2-iteration hard positional pairwise separation + collider relaxation pass at the end of <code>swarm.update()</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
-            <tr><td>4</td><td><code>Orbit Inspect</code> occluded by foreground support column</td><td>Added 4-candidate ray-vs-collider line-of-sight check when entering Orbit Inspect so columns never block framing.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>4</td><td><code>Orbit Inspect</code> occluded by foreground support column</td><td>Added 4-candidate ray-vs-AABB line-of-sight check when entering Orbit Inspect so columns never block framing.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>5</td><td>Floor blood decals persisted after <code>Reset Wave 1</code></td><td>Added <code>clearBloodDecals()</code> wired into Wave 1 reset.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>6</td><td>Blood decals stayed red in <code>Clay / Greybox</code> mode &amp; glared white under doorway lights</td><td>Tied visibility to <code>state.albedo</code> and switched to a shared <code>bloodDecalMat</code> (<code>roughness: 0.48</code>, <code>envMapIntensity: 0.25</code>) so splatters stay rich crimson at all camera angles.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>7</td><td><code>BufferGeometry.computeBoundingSphere(): radius is NaN</code></td><td>IEEE-754 float rounding made <code>1.0 - (1.0 - 0.18)/0.82 = -2.22e-16</code>; <code>Math.pow(-eps, 1.8)</code> produced <code>NaN</code> in flinch recoil. Guarded with <code>Math.max(0, ...)</code> + <code>Number.isFinite</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>8</td><td>Black AO squares on muzzle smoke &amp; dark triangles across puddles</td><td><code>GTAOPass</code> uses <code>scene.overrideMaterial</code> in its depth/normal pre-pass, drawing transparent quads/sprites as opaque black AO geometry. Grouped transparent FX into <code>fxOverlayGroup</code> + <code>warehouse.noAOMeshes</code> and hid them during <code>gtaoPass.render</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>9</td><td>1-frame misaligned tracers, hard-edged muzzle flash, &amp; rapid-fire micro-stutter</td><td>Moved manual &amp; Auto-Shot firing to run immediately after <code>solveTwoBoneIK</code> + <code>operator.updateMatrixWorld(true)</code>, replaced flat flash quads with a soft radial starburst <code>CanvasTexture</code>, and limited hitstop to kills only.</td><td><span class="bug-fixed">FIXED</span></td></tr>
-            <tr><td>10</td><td>Auto-Shot locked onto indoor zombies through solid East warehouse wall</td><td>Enforced strict collider-ray obstruction rejection in idle target picking so Auto-Shot only acquires clear line-of-sight targets (and mounted dual-sided glowing <code>EXIT</code> signage on both interior &amp; exterior doorway faces).</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>10</td><td>Auto-Shot locked onto indoor zombies through solid East warehouse wall</td><td>Enforced strict ray-vs-AABB obstruction rejection in idle target picking so Auto-Shot only acquires clear line-of-sight targets (and mounted dual-sided glowing <code>EXIT</code> signage on both interior &amp; exterior doorway faces).</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>11</td><td>Character whipped away from their shot direction after kills or HUD clicks</td><td>Recorded <code>lastShotYaw</code> on every shot with <code>holdingShotFacing</code> retention, snapped manual tap-shots onto target before firing, and restricted <code>pointermove</code> aiming strictly to <code>e.target === canvas</code> so HUD interactions never hijack aim.</td><td><span class="bug-fixed">FIXED</span></td></tr>
           </tbody>
         </table>
       </section>
 
+      <!-- 12. COMMANDS -->
       <section id="commands">
-        <h2>Build &amp; Asset Pipeline Commands</h2>
-        <pre><code># Run live Vite dev server (Game at / , Docs at /docs.html)
+        <h2>Build &amp; Asset Pipeline CLI Commands</h2>
+        <pre><code># Run live Vite dev server (Game at http://localhost:5173/ · Docs at /docs.html)
 npm run dev
 
-# Build production bundle
+# Build optimized production bundle (dist/)
 npm run build
 
-# Re-bake 1024px procedural PBR textures with Rust
+# Stage 1: Re-bake all 22 seamless 1024px procedural PBR textures with Rust
 npm run bake:textures
 
-# Re-export industrial warehouse props &amp; .blend scenes with Blender 5.3
+# Stage 3: Re-export all 13 warehouse &amp; harbor props (.glb) + .blend scenes with Blender 5.3
 npm run bake:models</code></pre>
       </section>
     </main>
