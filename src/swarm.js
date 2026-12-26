@@ -45,20 +45,40 @@ const ARCHETYPES = {
   },
 };
 
-// 4-Zone Linear Extraction Mission Encounters (NOT endless waves — clear each zone to breach the next security gate!)
+// 5-Sector Continuous Streamed World Encounters (ZERO teleportation — walk seamlessly from Railyard to Harbor Pier!)
 export const MISSION_ZONES = [
   {
     id: 0,
     number: 1,
+    name: "OUTER RAILYARD",
+    minX: -44.0,
+    maxX: -26.0,
+    triggerX: -999, // Active immediately at insertion (-40.5, 1.2)
+    gateIndex: 0,
+    gateWaypoint: { x: -24.2, z: 0.0 },
+    clearBanner: "WEST ENTRY GATE UNLOCKED — ENTER CARGO ANNEX!",
+    nextObjective: "Move East → Enter West Cargo Annex",
+    enemies: ["shambler", "shambler", "runner", "shambler"],
+    initialBurst: 3,
+    spawns: [
+      { x: -32.4, z: -2.2 },
+      { x: -30.6, z: 2.8 },
+      { x: -34.2, z: -5.8 },
+      { x: -28.4, z: -0.6 },
+    ],
+  },
+  {
+    id: 1,
+    number: 2,
     name: "WEST CARGO ANNEX",
     minX: -26.0,
     maxX: -11.0,
-    triggerX: -999, // Active immediately at mission start
-    gateIndex: 0,
+    triggerX: -24.4,
+    gateIndex: 1,
     gateWaypoint: { x: -9.2, z: 0.0 },
-    clearBanner: "SECURITY GATE 1 UNLOCKED — ADVANCE EAST!",
+    clearBanner: "SECURITY GATE 1 UNLOCKED — BREACH MAIN WAREHOUSE!",
     nextObjective: "Proceed East → Breach Main Warehouse",
-    enemies: ["shambler", "shambler", "runner", "shambler", "shambler"],
+    enemies: ["shambler", "runner", "shambler", "shambler", "runner"],
     initialBurst: 3,
     spawns: [
       { x: -14.2, z: -3.4 },
@@ -69,16 +89,16 @@ export const MISSION_ZONES = [
     ],
   },
   {
-    id: 1,
-    number: 2,
+    id: 2,
+    number: 3,
     name: "MAIN WAREHOUSE",
     minX: -11.0,
     maxX: 11.0,
-    triggerX: -9.5,
-    gateIndex: 1,
+    triggerX: -9.4,
+    gateIndex: 2,
     gateWaypoint: { x: 12.6, z: 0.0 },
-    clearBanner: "LOADING BAY OPEN — MOVE TO HARBOR DOCKS!",
-    nextObjective: "Exit East Loading Bay → Harbor Docks",
+    clearBanner: "LOADING BAY OPEN — MOVE TO CONTAINER DOCKS!",
+    nextObjective: "Exit East Loading Bay → Container Docks",
     enemies: ["shambler", "runner", "shambler", "brute", "runner", "shambler", "shambler"],
     initialBurst: 4,
     spawns: [
@@ -92,61 +112,60 @@ export const MISSION_ZONES = [
     ],
   },
   {
-    id: 2,
-    number: 3,
-    name: "HARBOR DOCKS APRON",
+    id: 3,
+    number: 4,
+    name: "CONTAINER DOCKS",
     minX: 11.0,
-    maxX: 17.55,
-    triggerX: 11.9,
-    gateIndex: 2,
-    gateWaypoint: { x: 19.2, z: 0.0 },
+    maxX: 28.0,
+    triggerX: 12.0,
+    gateIndex: 3,
+    gateWaypoint: { x: 29.6, z: 0.0 },
     clearBanner: "PIER ACCESS GRANTED — ADVANCE TO EXTRACTION BOAT!",
-    nextObjective: "Cross Pier Barrier → Timber Pier",
-    enemies: ["runner", "shambler", "runner", "brute", "shambler", "runner"],
+    nextObjective: "Cross Pier Barrier → Timber Harbor Pier",
+    enemies: ["runner", "shambler", "runner", "brute", "shambler", "runner", "shambler"],
     initialBurst: 4,
     spawns: [
-      { x: 15.2, z: -3.2 },
-      { x: 16.0, z: 3.4 },
+      { x: 17.5, z: -3.2 },
+      { x: 19.6, z: 2.4 },
+      { x: 24.4, z: -2.8 },
+      { x: 25.2, z: 3.2 },
+      { x: 21.8, z: 0.2 },
       { x: 15.8, z: 7.4 },
-      { x: 16.4, z: -0.4 },
-      { x: 13.8, z: 5.0 },
-      { x: 14.6, z: -7.8 },
+      { x: 26.2, z: -6.8 },
     ],
   },
   {
-    id: 3,
-    number: 4,
+    id: 4,
+    number: 5,
     name: "HARBOR PIER",
-    minX: 17.55,
-    maxX: 25.2,
-    triggerX: 18.2,
-    gateIndex: -1, // Final zone unlocks the Extraction Boat!
-    gateWaypoint: { x: 23.1, z: -1.2 },
+    minX: 28.0,
+    maxX: 40.5,
+    triggerX: 29.0,
+    gateIndex: -1, // Final sector activates the Extraction Boat!
+    gateWaypoint: { x: 38.4, z: -1.2 },
     clearBanner: "PIER CLEAR — BOARD THE EXTRACTION BOAT!",
     nextObjective: "Board Extraction Boat on East Pier",
-    enemies: ["runner", "shambler", "brute", "runner"],
+    enemies: ["runner", "shambler", "brute", "runner", "shambler"],
     initialBurst: 4,
     spawns: [
-      { x: 21.8, z: -3.2 },
-      { x: 22.6, z: 2.8 },
-      { x: 23.0, z: -0.8 },
-      { x: 20.6, z: 4.4 },
+      { x: 34.8, z: -3.2 },
+      { x: 36.2, z: 2.8 },
+      { x: 37.8, z: -0.8 },
+      { x: 33.4, z: 4.4 },
+      { x: 35.4, z: -5.2 },
     ],
   },
 ];
 
-// Fallback spawn points by zone for optional +5 Swarm stress button
+// Fallback spawn points by sector for optional +5 Swarm stress button
 const SPAWN_POINTS = [
+  { x: -32.4, z: -2.2 },
   { x: -14.2, z: -3.4 },
-  { x: -13.6, z: 2.2 },
   { x: 5.2, z: -6.2 },
-  { x: -5.4, z: -6.2 },
   { x: 8.4, z: -4.8 },
-  { x: 2.2, z: 6.4 },
-  { x: 14.8, z: 1.8 },
-  { x: 15.6, z: -2.8 },
-  { x: 20.4, z: 3.6 },
-  { x: 22.4, z: -1.6 },
+  { x: 21.8, z: 0.2 },
+  { x: 25.2, z: 3.2 },
+  { x: 35.4, z: 1.8 },
 ];
 
 // Shared geometries & pre-allocated scratch math (zero per-frame GC!)
@@ -210,7 +229,7 @@ export class ZombieSwarmManager {
       this.pool.push(this._createPooledZombie(zombieGLTF, i));
     }
 
-    this.startZone(0, { x: -22.4, z: 1.5 });
+    this.startZone(0, { x: -40.5, z: 1.2 });
   }
 
   _createPooledZombie(zombieGLTF, id) {
@@ -536,7 +555,7 @@ export class ZombieSwarmManager {
     return slot;
   }
 
-  startZone(zoneIdx, playerPos = { x: -22.4, z: 1.5 }) {
+  startZone(zoneIdx, playerPos = { x: -40.5, z: 1.2 }) {
     const zone = MISSION_ZONES[zoneIdx];
     if (!zone) return;
     this.currentZoneIdx = zoneIdx;
@@ -557,7 +576,7 @@ export class ZombieSwarmManager {
     if (this.onWaveChange) this.onWaveChange(this.wave, false);
   }
 
-  startWave(waveNum, playerPos = { x: -22.4, z: 1.5 }) {
+  startWave(waveNum, playerPos = { x: -40.5, z: 1.2 }) {
     this.startZone(Math.max(0, Math.min(MISSION_ZONES.length - 1, waveNum - 1)), playerPos);
   }
 
@@ -579,7 +598,7 @@ export class ZombieSwarmManager {
     return spawned;
   }
 
-  restartMission(playerPos = { x: -22.4, z: 1.5 }) {
+  restartMission(playerPos = { x: -40.5, z: 1.2 }) {
     this.manualPreview = false;
     this.totalKills = 0;
     this.missionComplete = false;
@@ -971,10 +990,10 @@ export class ZombieSwarmManager {
         z.attackHitDone = false;
         z.lastAttackPhase = 0;
 
-        // Smart Multi-Zone Gate Funneling across ALL 3 bulkheads (x = -11.0, x = +11.0, x = +17.55)!
+        // Smart Multi-Sector Gate Funneling across ALL 4 bulkheads (x = -26, -11, +11, +28)!
         let goalX = playerPos.x;
         let goalZ = playerPos.z;
-        const gateXs = [-11.0, 11.0, 17.55];
+        const gateXs = [-26.0, -11.0, 11.0, 28.0];
         let funneled = false;
         for (const gx of gateXs) {
           if ((zx < gx - 0.35 && playerPos.x > gx + 0.35) || (zx > gx + 0.35 && playerPos.x < gx - 0.35)) {

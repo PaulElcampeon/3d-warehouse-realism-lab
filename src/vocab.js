@@ -119,6 +119,12 @@ export const VOCABULARY = {
     gamedev: "Final ShaderPass adding cool-teal shadow / warm-amber highlight split-toning, lens vignette, fine animated film grain, and hit-reactive chromatic aberration.",
     blender: "Compositor -> Color Balance (Lift/Gamma/Gain) + Lens Distortion + Film Grain."
   },
+  streaming: {
+    term: "World Partition & Proximity Chunk Streaming",
+    casual: "Instead of loading the whole 85-meter coastal world onto your GPU at once, sectors stream IN seamlessly as you approach and unload far behind you—keeping 1 continuous world smooth at 60 FPS with zero teleportation.",
+    gamedev: "Spatial cell partitioning with load/unload hysteresis (load <= 20m, unload >= 26m) toggling THREE.Group trees, PointLights, SpotLights, and Sector 3's 1024px planar Reflector pass dynamically.",
+    blender: "Scene Collections / Unreal World Partition Cells streamed by distance around the active player camera."
+  },
   autoShot: {
     term: "Auto-Shot (On-Screen Line-of-Sight Auto-Fire)",
     casual: "Automatically aims and fires only when a zombie is visibly on screen with clear line-of-sight (never off-camera or through walls). Press Q or click Auto-Shot to toggle.",

@@ -130,7 +130,7 @@ scene.environment = envMap;
 scene.environmentIntensity = 0.55;
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 140);
-camera.position.set(-21.0, 21.5, 5.2);
+camera.position.set(-39.0, 21.5, 5.2);
 
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
@@ -401,7 +401,7 @@ async function init() {
 
   // ─── 1. Online Skinned Soldier + Two-Handed 2-Bone IK Rifle Stance ─────────
   const operator = new THREE.Group();
-  operator.position.set(-22.4, 0, 1.5);
+  operator.position.set(-40.5, 0, 1.2);
   operator.rotation.y = Math.PI * 0.5;
   scene.add(operator);
 
@@ -692,6 +692,8 @@ async function init() {
   const domNavPill = document.getElementById("mission-nav-pill");
   const domNavArrow = document.getElementById("nav-compass-arrow");
   const domNavDist = document.getElementById("nav-distance");
+  const domStreamPill = document.getElementById("stream-pill");
+  const domStreamStatus = document.getElementById("stream-status");
   const domVictoryModal = document.getElementById("victory-modal");
   const domVicTime = document.getElementById("vic-time");
   const domVicKills = document.getElementById("vic-kills");
@@ -895,8 +897,9 @@ async function init() {
     missionStartTime = performance.now();
     opVel.set(0, 0, 0);
     opKnockVel.set(0, 0, 0);
-    operator.position.set(-22.4, 0, 1.5);
+    operator.position.set(-40.5, 0, 1.2);
     operator.rotation.y = Math.PI * 0.5;
+    warehouse.updateStreaming(operator.position.x);
     lastShotYaw = operator.rotation.y;
     holdingShotFacing = true;
     for (const m of soldierMaterials) m.emissive.setRGB(0, 0, 0);
@@ -906,12 +909,13 @@ async function init() {
     domStatusPill.className = "status-ok";
     domStatusPill.textContent = "COMBAT READY";
     domVictoryModal.classList.add("hidden");
+    if (domStreamStatus) domStreamStatus.textContent = "Continuous World · Walk On Foot";
     setCameraMode("topdown");
     clearBloodDecals();
     warehouse.respawnExplosiveBarrels();
     swarm.restartMission(operator.position);
     syncAnimChips();
-    showBanner("MISSION START — CLEAR ZONE 1", 1.5, true);
+    showBanner("MISSION START — CLEAR SECTOR 1 RAILYARD", 1.5, true);
     updatePlayerHUD();
   }
 
@@ -932,7 +936,7 @@ async function init() {
     },
     onZoneStarted: (zone) => {
       if (zone.number > 1) {
-        showBanner(`ZONE ${zone.number}: ${zone.name}`, 1.8, true);
+        showBanner(`SECTOR ${zone.number}: ${zone.name}`, 1.8, true);
       }
       updatePlayerHUD();
     },
@@ -1378,7 +1382,7 @@ async function init() {
       ];
       let chosen = candidates[0];
       for (const cand of candidates) {
-        const cx = THREE.MathUtils.clamp(midX + cand[0], warehouse.bounds.minX + 0.6, 26.5);
+        const cx = THREE.MathUtils.clamp(midX + cand[0], warehouse.bounds.minX + 0.6, warehouse.bounds.maxX + 1.5);
         const cz = THREE.MathUtils.clamp(midZ + cand[2], -warehouse.bounds.halfD + 0.6, warehouse.bounds.halfD - 0.6);
         const rdx = midX - cx;
         const rdz = midZ - cz;
@@ -1663,40 +1667,6 @@ async function init() {
     });
   });
 
-  document.getElementById("btn-docks").addEventListener("click", () => {
-    // Quick-jump through all 4 mission zones (Z1 Annex -> Z2 Warehouse -> Z3 Docks -> Z4 Pier) for inspection!
-    const jumpSpots = [
-      { idx: 0, x: -22.4, z: 1.5, yaw: Math.PI * 0.5, label: "ZONE 1: WEST CARGO ANNEX" },
-      { idx: 1, x: -7.2, z: 0.4, yaw: Math.PI * 0.5, label: "ZONE 2: MAIN WAREHOUSE" },
-      { idx: 2, x: 13.8, z: 0.2, yaw: Math.PI * 0.5, label: "ZONE 3: HARBOR DOCKS APRON" },
-      { idx: 3, x: 19.6, z: -0.4, yaw: Math.PI * 0.5, label: "ZONE 4: HARBOR PIER · EXTRACTION" },
-    ];
-    const nextIdx = (swarm.currentZoneIdx + 1) % jumpSpots.length;
-    if (nextIdx === 0) {
-      restartFullMission();
-      return;
-    }
-    // Unlock all gates leading up to the jumped zone and start its encounter cleanly
-    for (let g = 0; g < nextIdx; g++) warehouse.unlockGate(g);
-    for (const z of swarm.pool) {
-      z.mixer.stopAllAction();
-      z.currentAnim = null;
-      z.active = false;
-      z.dead = false;
-      z.root.visible = false;
-      z.hpGroup.visible = false;
-    }
-    const spot = jumpSpots[nextIdx];
-    operator.position.set(spot.x, 0, spot.z);
-    operator.rotation.y = spot.yaw;
-    lastShotYaw = spot.yaw;
-    holdingShotFacing = true;
-    domVictoryModal.classList.add("hidden");
-    swarm.startZone(nextIdx, operator.position);
-    showBanner(spot.label, 1.5, true);
-    updatePlayerHUD();
-  });
-
   document.getElementById("btn-autoshot").addEventListener("click", () => {
     state.autoShot = !state.autoShot;
     syncAutoShotUI();
@@ -1751,48 +1721,58 @@ async function init() {
   let lastFps = 60;
   let hudSyncTimer = 0;
 
-  // 2D Tactical Radar Mini-Map Renderer (all 4 zones, gates, barrels, zombies, waypoint & player arrow!)
+  // 2D Tactical Radar Mini-Map Renderer (all 5 continuous sectors + live loaded vs. dormant chunk streaming state!)
   function drawMiniMap(mission, elapsed) {
     if (!miniCtx) return;
     const W = miniCanvas.width;
     const H = miniCanvas.height;
-    const mapX = (wx) => ((wx + 26.8) / 53.8) * W;
+    const mapX = (wx) => ((wx + 44.8) / 89.2) * W;
     const mapY = (wz) => ((wz + 10.6) / 21.2) * H;
 
     // 1. Deep Harbor Ocean Backdrop
     miniCtx.fillStyle = "#081524";
     miniCtx.fillRect(0, 0, W, H);
 
-    // 2. 4 Connected Zone Floors
-    const zonesDraw = [
-      { x0: -26, x1: -11, z0: -9, z1: 9, idx: 0, fill: "#1b2430" },
-      { x0: -11, x1: 11, z0: -9, z1: 9, idx: 1, fill: "#1f2937" },
-      { x0: 11, x1: 17.55, z0: -10, z1: 10, idx: 2, fill: "#26313d" },
-      { x0: 17.55, x1: 25.2, z0: -7.5, z1: 7.5, idx: 3, fill: "#382a1e" },
+    // 2. 5 Continuous World Chunks (Bright when STREAMED IN, dimmed/dashed when DORMANT!)
+    const chunkRects = [
+      { id: 0, x0: -44, x1: -26, z0: -9.5, z1: 9.5, activeFill: "#202b38", loadedFill: "#17202b" },
+      { id: 1, x0: -26, x1: -11, z0: -9, z1: 9, activeFill: "#233040", loadedFill: "#1a2430" },
+      { id: 2, x0: -11, x1: 11, z0: -9, z1: 9, activeFill: "#26384d", loadedFill: "#1d2937" },
+      { id: 3, x0: 11, x1: 28, z0: -10, z1: 10, activeFill: "#293947", loadedFill: "#1e2a35" },
+      { id: 4, x0: 28, x1: 40.5, z0: -7.5, z1: 7.5, activeFill: "#443222", loadedFill: "#332519" },
     ];
-    for (const zd of zonesDraw) {
-      const rx = mapX(zd.x0);
-      const ry = mapY(zd.z0);
-      const rw = mapX(zd.x1) - rx;
-      const rh = mapY(zd.z1) - ry;
-      miniCtx.fillStyle = zd.idx === mission.zoneIndex ? "#27384d" : zd.fill;
+    for (const cr of chunkRects) {
+      const ch = warehouse.worldChunks[cr.id];
+      const rx = mapX(cr.x0);
+      const ry = mapY(cr.z0);
+      const rw = mapX(cr.x1) - rx;
+      const rh = mapY(cr.z1) - ry;
+      const isCurrent = cr.id === mission.zoneIndex;
+      miniCtx.fillStyle = !ch?.loaded ? "#0d131b" : isCurrent ? cr.activeFill : cr.loadedFill;
       miniCtx.fillRect(rx, ry, rw, rh);
-      miniCtx.strokeStyle = zd.idx === mission.zoneIndex ? "rgba(56,189,248,0.55)" : "rgba(255,255,255,0.14)";
+      miniCtx.save();
+      if (!ch?.loaded) miniCtx.setLineDash([2, 2]);
+      miniCtx.strokeStyle = isCurrent
+        ? "rgba(56,189,248,0.7)"
+        : ch?.loaded
+          ? "rgba(148,163,184,0.32)"
+          : "rgba(100,116,139,0.22)";
       miniCtx.lineWidth = 1;
       miniCtx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+      miniCtx.restore();
     }
 
     // 3. Moored Extraction Workboat silhouette on East Pier
     miniCtx.fillStyle = "#64748b";
-    miniCtx.fillRect(mapX(25.5), mapY(-3.6), mapX(27.0) - mapX(25.5), mapY(1.2) - mapY(-3.6));
+    miniCtx.fillRect(mapX(40.9), mapY(-3.6), mapX(42.8) - mapX(40.9), mapY(1.2) - mapY(-3.6));
 
-    // 4. Security Gate Bars (Crimson = Locked, Emerald = Open!)
+    // 4. 4 Security Gate Bars (Crimson = Locked, Emerald = Open!)
     for (const g of warehouse.securityGates) {
       const gx = mapX(g.x);
       const gy0 = mapY(-g.zSpan * 0.5);
       const gy1 = mapY(g.zSpan * 0.5);
       miniCtx.strokeStyle = g.open ? "#34d399" : "#f87171";
-      miniCtx.lineWidth = g.open ? 2 : 3;
+      miniCtx.lineWidth = g.open ? 2 : 2.8;
       miniCtx.beginPath();
       if (g.open) {
         miniCtx.moveTo(gx, gy0 - 2);
@@ -1806,12 +1786,14 @@ async function init() {
       miniCtx.stroke();
     }
 
-    // 5. Explosive Red Fuel Barrels (orange dots)
+    // 5. Explosive Red Fuel Barrels (only shown inside loaded chunks!)
     miniCtx.fillStyle = "#fb923c";
     for (const b of warehouse.explosiveBarrels) {
       if (b.exploded) continue;
+      const bChunk = warehouse.worldChunks.find((c) => b.x >= c.minX && b.x <= c.maxX);
+      if (bChunk && !bChunk.loaded) continue;
       miniCtx.beginPath();
-      miniCtx.arc(mapX(b.x), mapY(b.z), 2.1, 0, Math.PI * 2);
+      miniCtx.arc(mapX(b.x), mapY(b.z), 1.9, 0, Math.PI * 2);
       miniCtx.fill();
     }
 
@@ -1820,7 +1802,7 @@ async function init() {
     for (const z of swarm.pool) {
       if (!z.active || z.dead) continue;
       miniCtx.beginPath();
-      miniCtx.arc(mapX(z.root.position.x), mapY(z.root.position.z), z.archetypeKey === "brute" ? 3.2 : 2.3, 0, Math.PI * 2);
+      miniCtx.arc(mapX(z.root.position.x), mapY(z.root.position.z), z.archetypeKey === "brute" ? 2.8 : 2.1, 0, Math.PI * 2);
       miniCtx.fill();
     }
 
@@ -1828,16 +1810,16 @@ async function init() {
     if (mission.waypoint) {
       const wx = mapX(mission.waypoint.x);
       const wy = mapY(mission.waypoint.z);
-      const pulse = 3.2 + Math.sin(elapsed * 6.5) * 1.6;
+      const pulse = 3.0 + Math.sin(elapsed * 6.5) * 1.4;
       const wpCol = mission.phase === "advance" || mission.phase === "extract" ? "#34d399" : "#facc15";
       miniCtx.strokeStyle = wpCol;
-      miniCtx.lineWidth = 1.6;
+      miniCtx.lineWidth = 1.5;
       miniCtx.beginPath();
       miniCtx.arc(wx, wy, pulse, 0, Math.PI * 2);
       miniCtx.stroke();
       miniCtx.fillStyle = wpCol;
       miniCtx.beginPath();
-      miniCtx.arc(wx, wy, 2.2, 0, Math.PI * 2);
+      miniCtx.arc(wx, wy, 2.0, 0, Math.PI * 2);
       miniCtx.fill();
     }
 
@@ -1853,15 +1835,15 @@ async function init() {
     miniCtx.fillStyle = "rgba(56, 189, 248, 0.22)";
     miniCtx.beginPath();
     miniCtx.moveTo(0, 0);
-    miniCtx.arc(0, 0, 14, -0.35, 0.35);
+    miniCtx.arc(0, 0, 12, -0.35, 0.35);
     miniCtx.closePath();
     miniCtx.fill();
     miniCtx.fillStyle = "#38bdf8";
     miniCtx.beginPath();
-    miniCtx.moveTo(5.2, 0);
-    miniCtx.lineTo(-3.6, -3.2);
-    miniCtx.lineTo(-2.0, 0);
-    miniCtx.lineTo(-3.6, 3.2);
+    miniCtx.moveTo(4.8, 0);
+    miniCtx.lineTo(-3.2, -2.8);
+    miniCtx.lineTo(-1.8, 0);
+    miniCtx.lineTo(-3.2, 2.8);
     miniCtx.closePath();
     miniCtx.fill();
     miniCtx.restore();
@@ -2282,7 +2264,12 @@ async function init() {
       if (hitmarkerTimer <= 0) domHitmarker.classList.add("hidden");
     }
 
-    // 2. Update 4-Zone Mission Director & Live Navigation HUD + 3D Waypoint Arrow + Mini-Map!
+    // 2. Proximity Chunk Streaming + 5-Sector Continuous World Director!
+    const newlyStreamed = warehouse.updateStreaming(operator.position.x);
+    if (newlyStreamed && domStreamStatus) {
+      domStreamStatus.textContent = `Streamed in: ${newlyStreamed.code} ${newlyStreamed.name}`;
+    }
+
     swarm.update(dt, {
       aiEnabled: state.zombieAI,
       playerPos: operator.position,
@@ -2334,13 +2321,13 @@ async function init() {
     if (hudSyncTimer <= 0) {
       domWaveNum.textContent = `${mission.zoneNumber}/${mission.totalZones}`;
       domSwarmCount.textContent = `${mission.remaining}`;
-      domZoneBadge.textContent = `ZONE ${mission.zoneNumber}/${mission.totalZones} · ${mission.zoneName}`;
+      domZoneBadge.textContent = `SECTOR ${mission.zoneNumber}/${mission.totalZones} · ${mission.zoneName}`;
       domZoneBadge.classList.toggle("advance", mission.phase === "advance" || mission.phase === "extract");
       domMissionObj.textContent = mission.objectiveText;
-      const zoneBtn = document.getElementById("btn-docks");
-      if (zoneBtn) {
-        const nextZ = ((mission.zoneIndex + 1) % mission.totalZones) + 1;
-        zoneBtn.textContent = nextZ === 1 ? "↺ Zone 1" : `Jump: Zone ${nextZ} →`;
+      if (domStreamPill) {
+        const loadedCount = warehouse.worldChunks.filter((c) => c.loaded).length;
+        const activeCodes = warehouse.worldChunks.filter((c) => c.loaded).map((c) => c.code).join("+");
+        domStreamPill.textContent = `CHUNKS ${loadedCount}/${warehouse.worldChunks.length} (${activeCodes})`;
       }
       hudSyncTimer = 0.15;
     }

@@ -15,22 +15,26 @@
     <div id="hitmarker" class="hidden"></div>
     <div id="dmg-popups"></div>
 
-    <!-- Top-Center Mission Objective, Compass & Live Tactical Mini-Map -->
+    <!-- Top Mission Objective, Compass, Chunk Streamer & Live 5-Sector Tactical Mini-Map -->
     <div id="mission-hud">
       <div class="mission-info">
         <div class="mission-top-row">
-          <span id="mission-zone-badge" class="zone-pill">ZONE 1/4 · WEST CARGO ANNEX</span>
+          <span id="mission-zone-badge" class="zone-pill">SECTOR 1/5 · OUTER RAILYARD</span>
           <span id="mission-nav-pill" class="nav-pill">
             <span id="nav-compass-arrow">➤</span>
-            <span id="nav-distance">12m E</span>
+            <span id="nav-distance">16m E</span>
           </span>
         </div>
-        <div id="mission-objective">Clear WEST CARGO ANNEX (5 hostiles left)</div>
+        <div id="mission-objective">Clear OUTER RAILYARD (4 hostiles left)</div>
+        <div class="stream-row">
+          <span id="stream-pill" class="stream-pill" data-vocab="streaming">CHUNKS LOADED: 2 / 5</span>
+          <span id="stream-status" class="stream-status">Continuous World · Walk On Foot</span>
+        </div>
       </div>
       <div class="minimap-wrap">
-        <canvas id="minimap-canvas" width="224" height="80"></canvas>
+        <canvas id="minimap-canvas" width="210" height="72"></canvas>
         <div class="minimap-labels">
-          <span>Z1</span><span>Z2</span><span>Z3</span><span>Z4</span>
+          <span>S1</span><span>S2</span><span>S3</span><span>S4</span><span>S5</span>
         </div>
       </div>
     </div>
@@ -41,11 +45,11 @@
         <div class="modal-head">
           <h2>EXTRACTION COMPLETE</h2>
         </div>
-        <p class="victory-sub">You cleared all 4 sectors and reached the harbor extraction boat.</p>
+        <p class="victory-sub">You fought across all 5 continuous sectors on foot and reached the harbor extraction boat.</p>
         <div class="victory-stats">
-          <div><span>TIME</span><strong id="vic-time">01:12</strong></div>
-          <div><span>INFECTED CLEARED</span><strong id="vic-kills">22</strong></div>
-          <div><span>ZONES SECURED</span><strong>4 / 4</strong></div>
+          <div><span>TIME</span><strong id="vic-time">01:45</strong></div>
+          <div><span>INFECTED CLEARED</span><strong id="vic-kills">28</strong></div>
+          <div><span>SECTORS CLEARED</span><strong>5 / 5</strong></div>
         </div>
         <button id="btn-replay-mission" class="preset-btn active victory-btn">Play Mission Again</button>
       </div>
@@ -74,7 +78,6 @@
         <button class="preset-btn active" data-cam="topdown">Top-Down 3D</button>
         <button class="preset-btn" data-cam="iso">Isometric 3/4</button>
         <button class="preset-btn" data-cam="orbit">Orbit Inspect</button>
-        <button class="preset-btn ghost" id="btn-docks" title="Quick-jump to the next mission zone to inspect all 4 areas">Jump Zone →</button>
       </div>
 
       <!-- Compact Tactical Health & Combat Status Strip -->
@@ -88,7 +91,7 @@
           <div id="hp-bar-trail" style="width: 100%"></div>
         </div>
         <div class="combat-meta">
-          <span>ZONE <strong id="wave-num">1/4</strong></span>
+          <span>SECTOR <strong id="wave-num">1/5</strong></span>
           <span>HOSTILES <strong id="swarm-count">0</strong></span>
           <span>KILLS <strong id="kill-count">0</strong></span>
           <span class="fps-pill" id="fps-readout">60 FPS</span>

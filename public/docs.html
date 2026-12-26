@@ -354,19 +354,19 @@
       <!-- 1. OVERVIEW -->
       <section id="overview">
         <div class="hero-card">
-          <h1>Operation Harbor Extraction — 4-Zone 3D Realism Lab</h1>
+          <h1>Operation Harbor Extraction — 1 Continuous Streamed World</h1>
           <p>
-            An interactive Three.js PBR rendering lab and playable <strong>4-Zone Linear Tactical Extraction Mission</strong>
+            An interactive Three.js PBR rendering lab and playable <strong>5-Sector Continuous Linear Extraction World</strong>
+            (<strong>~85 meters</strong> on foot with <strong>zero teleportation</strong> and live <strong>Proximity Chunk Streaming</strong>),
             combining <strong>2K Poly Haven photogrammetry scans</strong>, <strong>Real-Time Planar Water Reflections</strong>,
-            a <strong>zero-dependency Rust PBR texture baker</strong>, a <strong>headless Blender 5.3 modeling pipeline</strong>
-            (13 custom props + editable <code>.blend</code> files), <strong>analytical 2-bone rifle IK</strong>,
-            an <strong>outdoor harbor docks pier &amp; custom GLSL ocean sea</strong>, a <strong>live 2D Tactical Mini-Map + 3D Navigation Chevron</strong>,
-            and <strong>3 animated Security Gates</strong> leading to the pier extraction boat.
+            a <strong>zero-dependency Rust PBR texture baker</strong>, a <strong>headless Blender 5.3 modeling pipeline</strong>,
+            <strong>analytical 2-bone rifle IK</strong>, a <strong>live 2D Tactical Mini-Map + 3D Navigation Chevron</strong>,
+            and <strong>4 animated Security Gates</strong> leading to the harbor pier extraction boat.
           </p>
           <div class="badges">
             <span class="badge blue">Three.js r172 + WebGL2 + Vite</span>
-            <span class="badge green">4-Zone Extraction Campaign</span>
-            <span class="badge amber">Rust 1024px Procedural Baker</span>
+            <span class="badge green">5-Sector Continuous World · 0 Teleports</span>
+            <span class="badge amber">Proximity World Partition Streaming</span>
             <span class="badge blue">Blender 5.3 Headless (13 GLBs)</span>
             <span class="badge purple">Live Mini-Map · 3D Nav Arrow</span>
           </div>
@@ -412,7 +412,7 @@
             <tr><td><kbd>F</kbd></td><td>Toggle Flashlight</td><td>Switches weapon <code>SpotLight</code>, custom GLSL Fresnel volumetric cone, and obstacle-stopping red laser sight.</td></tr>
             <tr><td><kbd>C</kbd></td><td>Cycle Camera</td><td>Cycles <code>Top-Down 3D</code> → <code>Isometric 3/4</code> → <code>Orbit Inspect</code> (or click HUD camera pills).</td></tr>
             <tr><td><kbd>Scroll</kbd> / <kbd>-</kbd><kbd>+</kbd></td><td>Camera Zoom</td><td>Zooms smoothly from close tactical (<code>8.5m</code>) out to wide warehouse + harbor docks overview (<code>32.0m</code>, default <code>21.5m</code>).</td></tr>
-            <tr><td><code>Jump: Zone N →</code></td><td>Zone Inspector</td><td>Quick-jump through all 4 mission zones (<code>Zone 1 Annex → Zone 2 Warehouse → Zone 3 Docks → Zone 4 Pier</code>) to inspect lighting, shaders, and extraction flow, or clear each zone naturally to unlock its animated Security Gate.</td></tr>
+            <tr><td><code>Restart Mission</code></td><td>Reset Run</td><td>Resets the continuous 5-sector mission cleanly back to Sector 1 (Outer Railyard) in <code>Top-Down 3D</code> with all 4 Security Gates re-locked and explosive barrels respawned.</td></tr>
           </tbody>
         </table>
       </section>
@@ -671,6 +671,7 @@
             <tr><td><strong>Ray-vs-AABB Slab Intersection</strong></td><td>Fast mathematical test checking whether a 3D ray hits an <em>Axis-Aligned Bounding Box</em> (crate, wall, shipping container) and at what exact distance <code>t</code>.</td><td><code>intersectRayAABB2D()</code> powers obstacle-stopping bullet rays, laser sight termination, Auto-Shot wall-occlusion checks, and Orbit Inspect anti-column framing.</td></tr>
             <tr><td><strong>Object Pooling &amp; Zero-Allocation Loop</strong></td><td>Pre-creating objects once at startup and recycling them instead of calling <code>new</code> / garbage-collecting mid-game, eliminating frame-time stutters.</td><td>All 16 rigged zombies (<code>SkeletonUtils.clone</code>), shell casings, blood decals, and scratch <code>THREE.Vector3</code> math objects are pooled/reused across frames.</td></tr>
             <tr><td><strong>Boids Flocking &amp; Positional Relaxation (PBD)</strong></td><td>Steering forces (separation + goal seeking + flank ring) guide crowds organically, followed by a 2-iteration <em>Position-Based Dynamics</em> pairwise push-out pass that guarantees zero overlap.</td><td>Prevents 16 zombies from merging into a single blob or clipping into crates, and enforces a <code>2.4m</code> standoff ring while the player is downed.</td></tr>
+            <tr><td><strong>World Partition &amp; Proximity Chunk Streaming</strong></td><td>Splitting one continuous open/linear world into spatial cells (<em>chunks</em>) that activate ahead of the player and unload behind them using hysteresis (<code>load &lt;= 20m</code>, <code>unload &gt;= 26m</code>) to prevent flicker and save GPU passes.</td><td><code>warehouse.updateStreaming(playerX)</code> streams our 5 continuous sectors (<code>S1–S5</code>), dynamically enabling/disabling <code>THREE.Group</code> hierarchies, lights, and Sector 3's 1024px planar <code>Reflector</code> pass with zero teleportation.</td></tr>
             <tr><td><strong>Hitstop (Impact Freeze-Frame)</strong></td><td>Pausing simulation for <code>20–35ms</code> on a lethal hit so the brain registers heavy kinetic impact.</td><td>Triggered selectively on zombie kills (<code>28ms</code>) while keeping rapid sustained auto-fire completely stutter-free.</td></tr>
           </tbody>
         </table>
@@ -689,34 +690,35 @@
         </ul>
       </section>
 
-      <!-- 10. SWARM ENGINE & 4-ZONE MISSION -->
+      <!-- 10. SWARM ENGINE & 5-SECTOR CONTINUOUS STREAMED WORLD -->
       <section id="swarm">
-        <h2>4-Zone Gated Extraction Mission, Mini-Map &amp; Swarm Engine</h2>
+        <h2>5-Sector Continuous Streamed World, Mini-Map &amp; Encounters</h2>
         <p>
-          Rather than an endless wave arena, the level is structured as a <strong>51-meter linear 4-zone extraction campaign</strong>
-          where clearing each sector's infected pack unlocks the next motorized steel Security Gate until you board the extraction boat:
+          One continuous <strong>~85-meter coastal industrial world</strong> (<code>x: -44.0 → +40.5</code>) traversed strictly on foot with
+          <strong>zero teleportation</strong>. As you move East, <strong>Proximity Chunk Streaming</strong> dynamically streams upcoming sectors
+          IN within <code>20m</code> and unloads far-behind sectors past <code>26m</code> (including toggling Sector 3's expensive 1024px planar water reflection pass!):
         </p>
         <div class="grid-2">
           <div class="card">
-            <h4>Zone 1 · West Cargo Annex (<code>x: -26 → -11</code>)</h4>
-            <p>Insertion zone with shelving cover, crates, and an explosive fuel barrel. Clearing 5 hostiles raises <strong>Security Gate 1</strong> with hydraulic unlock SFX.</p>
+            <h4>S1 · Outer Railyard (<code>x: -44 → -26</code>)</h4>
+            <p>Rain-swept outdoor concrete loading road with rusted steel rail tracks &amp; timber ties, shipping container roadblock, sodium floodlight, and explosive fuel barrel. Clearing 4 hostiles raises <strong>West Entry Gate 0</strong>.</p>
           </div>
           <div class="card">
-            <h4>Zone 2 · Main Leaking Warehouse (<code>x: -11 → +11</code>)</h4>
-            <p>Signature realism showcase hall with 3 planar reflective puddles, leaking pipes, and a 7-hostile ambush pack (including an armored Brute). Clearing unlocks the <strong>East Loading Bay Shutter</strong>.</p>
+            <h4>S2 · West Cargo Annex (<code>x: -26 → -11</code>)</h4>
+            <p>Dry indoor storage annex with shelving racks, crates, amber/cyan industrial lamps, and an explosive fuel barrel. Clearing 5 hostiles raises <strong>Security Gate 1</strong>.</p>
           </div>
           <div class="card">
-            <h4>Zone 3 · Harbor Docks Apron (<code>x: +11 → +17.5</code>)</h4>
-            <p>Rain-soaked waterfront apron with corrugated shipping container, sodium floodlights, and explosive barrels. Clearing 6 fast ambushers raises the <strong>Pier Access Barrier</strong>.</p>
+            <h4>S3 · Main Leaking Warehouse (<code>x: -11 → +11</code>)</h4>
+            <p>Signature realism showcase hall with 3 real-time planar reflective puddles (streamed only while near S3!), leaking pipes, sparking breaker box, and 7 ambushers + Brute. Clearing raises the <strong>East Loading Bay Shutter</strong>.</p>
           </div>
           <div class="card">
-            <h4>Zone 4 · Timber Harbor Pier &amp; Extraction (<code>x: +17.5 → +25.2</code>)</h4>
-            <p>Final 4-guardian pier stand beside the bobbing workboat. Clearing the pier turns the soft vertical-fade Fresnel <strong>Extraction Beam</strong> emerald green—step inside to complete the mission!</p>
+            <h4>S4 · Container Docks (<code>x: +11 → +28</code>) &amp; S5 · Harbor Pier (<code>+28 → +40.5</code>)</h4>
+            <p>Rainy 17m container yard with 3 shipping containers &amp; 2 explosive barrels leading through <strong>Pier Gate 3</strong> onto the 12.5m weathered timber pier, bobbing workboat, and emerald Fresnel <strong>Extraction Beam</strong>!</p>
           </div>
         </div>
         <ul>
-          <li><strong>Live 2D Tactical Mini-Map &amp; 3D Navigation System</strong>: Top HUD renders all 4 connected zones, locked/unlocked security gates (red vs. green), explosive barrels, active hostiles, objective beacon, and player sight-cone alongside a compass distance readout (<code>12m E</code>), diegetic 3D ground chevron orbiting the operator, and pulsing gate waypoint rings.</li>
-          <li><strong>Clean Pool Recycling &amp; Multi-Gate Funneling</strong>: All 16 skinned zombies are pre-allocated once via <code>SkeletonUtils.clone</code> and funnel cleanly across all 3 open gate thresholds (<code>x = -11</code>, <code>+11</code>, <code>+17.55</code>) with Boids separation and 2-iteration hard positional relaxation.</li>
+          <li><strong>Live 5-Sector Chunk-Streaming Mini-Map &amp; 3D Navigation</strong>: Top HUD renders all 5 connected sectors (bright = streamed IN, dimmed dashed = dormant/unloaded), live <code>CHUNKS X/5</code> badge, red/green security gates, barrels, hostiles, compass distance (<code>14m E</code>), diegetic 3D ground chevron orbiting the soldier, and pulsing gate waypoint rings.</li>
+          <li><strong>Clean Pool Recycling &amp; Multi-Gate Funneling</strong>: All 16 skinned zombies are pre-allocated once via <code>SkeletonUtils.clone</code> and funnel cleanly across all 4 open gate thresholds (<code>x = -26, -11, +11, +28</code>) with Boids separation and 2-iteration hard positional relaxation.</li>
         </ul>
       </section>
 

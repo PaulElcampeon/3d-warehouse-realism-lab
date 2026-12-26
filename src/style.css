@@ -173,11 +173,11 @@ body {
 #mission-hud {
   position: fixed;
   top: 14px;
-  right: 304px;
+  right: 296px;
   z-index: 15;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   background: rgba(10, 15, 21, 0.88);
   border: 1px solid rgba(56, 189, 248, 0.28);
   backdrop-filter: blur(12px);
@@ -191,27 +191,29 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 214px;
-  max-width: 248px;
+  width: 248px;
+  overflow: hidden;
 }
 
 .mission-top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 5px;
 }
 
 .zone-pill {
-  font-size: 9.5px;
+  font-size: 8.5px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: #7dd3fc;
   background: rgba(56, 189, 248, 0.14);
   border: 1px solid rgba(56, 189, 248, 0.35);
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 999px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .zone-pill.advance {
@@ -223,16 +225,17 @@ body {
 .nav-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 10px;
+  gap: 3px;
+  font-size: 9px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #fef08a;
   background: rgba(234, 179, 8, 0.14);
   border: 1px solid rgba(250, 204, 21, 0.38);
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 999px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .nav-pill.extract {
@@ -249,10 +252,37 @@ body {
 }
 
 #mission-objective {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   color: #f8fafc;
   letter-spacing: 0.01em;
+}
+
+.stream-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.stream-pill {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  padding: 1px 6px;
+  border-radius: 4px;
+  pointer-events: auto;
+}
+
+.stream-status {
+  font-size: 8.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .minimap-wrap {
@@ -267,7 +297,7 @@ body {
 #minimap-canvas {
   display: block;
   width: 196px;
-  height: 70px;
+  height: 68px;
 }
 
 .minimap-labels {
@@ -276,11 +306,11 @@ body {
   left: 0;
   right: 0;
   display: grid;
-  grid-template-columns: 29% 43% 13% 15%;
+  grid-template-columns: 21% 18% 26% 20% 15%;
   font-size: 8px;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  color: rgba(226, 232, 240, 0.62);
+  letter-spacing: 0.05em;
+  color: rgba(226, 232, 240, 0.65);
   text-align: center;
   pointer-events: none;
 }
