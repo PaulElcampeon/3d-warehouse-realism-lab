@@ -1655,6 +1655,20 @@ async function init() {
   let lastFps = 60;
   let hudSyncTimer = 0;
 
+  // Zero-allocation camera frustum check: ensures Auto-Shot only targets & fires at zombies actually ON SCREEN!
+  function isZombieOnScreen(z) {
+    if (!z || !z.active || z.dead) return false;
+    _screenProj.set(z.root.position.x, 1.0, z.root.position.z).project(camera);
+    return (
+      _screenProj.z >= -1.0 &&
+      _screenProj.z <= 1.0 &&
+      _screenProj.x >= -0.96 &&
+      _screenProj.x <= 0.96 &&
+      _screenProj.y >= -0.96 &&
+      _screenProj.y <= 0.96
+    );
+  }
+
   function animate() {
     requestAnimationFrame(animate);
     const rawDt = Math.min(clock.getDelta(), 0.05);
@@ -1892,11 +1906,12 @@ async function init() {
     // Responsive mouse aim (with idle-cursor Auto-Shot threat assist that prioritizes visible targets!)
     timeSinceMouseMove += dt;
     if (cameraMode !== "orbit") {
-      // Pick strictly unobstructed, visible living zombie for idle Auto-Shot assist!
+      // Pick strictly ON-SCREEN, unobstructed, visible living zombie for idle Auto-Shot assist!
       let nearestVisible = null;
       let bestDist = Infinity;
       for (const z of swarm.pool) {
         if (!z.active || z.dead) continue;
+        if (!isZombieOnScreen(z)) continue;
         const dx = z.root.position.x - operator.position.x;
         const dz = z.root.position.z - operator.position.z;
         const d = Math.hypot(dx, dz);
@@ -2007,7 +2022,8 @@ async function init() {
       state.autoShot &&
       state.zombieAI &&
       cameraMode !== "orbit" &&
-      Boolean(rayInfo.hitZombie);
+      Boolean(rayInfo.hitZombie) &&
+      isZombieOnScreen(rayInfo.hitZombie);
 
     if (playerDownedTimer <= 0 && fireCooldown <= 0 && (wantManualFire || wantAutoFire)) {
       if (wantAutoFire && !wantManualFire) {

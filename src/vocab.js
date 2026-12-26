@@ -120,9 +120,9 @@ export const VOCABULARY = {
     blender: "Compositor -> Color Balance (Lift/Gamma/Gain) + Lens Distortion + Film Grain."
   },
   autoShot: {
-    term: "Auto-Shot (Smart Line-of-Sight Auto-Fire)",
-    casual: "Automatically fires your rifle whenever a zombie enters your aim line (and auto-tracks nearby threats if your mouse is idle). Press Q or click Auto-Shot to toggle.",
-    gamedev: "Combines obstacle-clipped raycast lock detection with idle-cursor nearest-threat assist while yielding immediately to manual mouse aiming.",
+    term: "Auto-Shot (On-Screen Line-of-Sight Auto-Fire)",
+    casual: "Automatically aims and fires only when a zombie is visibly on screen with clear line-of-sight (never off-camera or through walls). Press Q or click Auto-Shot to toggle.",
+    gamedev: "Combines NDC camera frustum on-screen checks (Vector3.project) with ray-vs-AABB obstacle occlusion so Auto-Shot only engages visible in-frame threats.",
     blender: "Gameplay logic layer running inside Three.js above the Blender-rigged skeletal animation & 2-Bone Arm IK pipeline."
   },
   zombieAI: {
