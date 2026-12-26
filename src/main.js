@@ -786,6 +786,7 @@ async function init() {
   document.getElementById("btn-spawn-swarm").addEventListener("click", () => {
     const added = swarm.spawnExtraSwarm(5, operator.position);
     if (added > 0) showBanner(`+${added} SWARM SPAWNED!`, 1.1, true);
+    else showBanner(`SWARM AT MAX (${MAX_SWARM_POOL}/${MAX_SWARM_POOL})`, 1.1, true);
     updatePlayerHUD();
   });
 
@@ -793,6 +794,11 @@ async function init() {
     playerHP = playerMaxHP;
     playerDownedTimer = 0;
     playerInvulnTimer = 0;
+    playerFlinchTimer = 0;
+    playerArmorFlash = 0;
+    playerHurtFlash = 0;
+    opKnockVel.set(0, 0, 0);
+    for (const m of soldierMaterials) m.emissive.setRGB(0, 0, 0);
     state.zombieAI = true;
     document.getElementById("opt-zombieAI").checked = true;
     domCombatHud.classList.remove("hurt");
@@ -1253,6 +1259,7 @@ async function init() {
     warehouse.setWetnessVisible(state.wetness);
 
     for (const d of bloodDecals) d.visible = state.albedo;
+    if (swarm) swarm.setAlbedoEnabled(state.albedo);
 
     gtaoPass.enabled = state.gtao;
 

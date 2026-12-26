@@ -345,7 +345,7 @@
         <h4>Gameplay, AI &amp; QA</h4>
         <a href="#combat">Combat, 2-Bone IK &amp; Audio</a>
         <a href="#swarm">16-Zombie Pooled Swarm AI</a>
-        <a href="#qa">Benchmarks &amp; 11-Bug Hunt Log</a>
+        <a href="#qa">Benchmarks &amp; 16-Bug Hunt Log</a>
         <a href="#commands">Build &amp; Re-Bake Commands</a>
       </div>
     </nav>
@@ -712,14 +712,14 @@
 
       <!-- 11. QA & BUG HUNT LOG -->
       <section id="qa">
-        <h2>QA Performance Benchmarks &amp; 11-Bug Hunt Log</h2>
+        <h2>QA Performance Benchmarks &amp; 16-Bug Hunt Log</h2>
         <div class="grid-3">
-          <div class="stat"><div class="val">61–68 FPS</div><div class="lbl">16/16 Swarm · Full Realism (1440×900)</div></div>
-          <div class="stat"><div class="val">68–82 FPS</div><div class="lbl">Wave 1 · Full Realism (1440×900)</div></div>
+          <div class="stat"><div class="val">59–68 FPS</div><div class="lbl">16/16 Swarm · Full Realism (1440×900)</div></div>
+          <div class="stat"><div class="val">89–95 FPS</div><div class="lbl">Clay / Greybox &amp; Flat Presets</div></div>
           <div class="stat"><div class="val">0 Errors</div><div class="lbl">Console / WebGL &amp; 50/50 HTTP 200</div></div>
         </div>
 
-        <h3>11 Bugs Caught &amp; Fixed During Stress Testing &amp; Visual QA</h3>
+        <h3>16 Bugs Caught &amp; Fixed During Stress Testing &amp; Visual QA</h3>
         <table>
           <thead>
             <tr><th>#</th><th>Issue Discovered</th><th>Root Cause &amp; Verified Fix</th><th>Status</th></tr>
@@ -736,6 +736,11 @@
             <tr><td>9</td><td>1-frame misaligned tracers, hard-edged muzzle flash, &amp; rapid-fire micro-stutter</td><td>Moved manual &amp; Auto-Shot firing to run immediately after <code>solveTwoBoneIK</code> + <code>operator.updateMatrixWorld(true)</code>, replaced flat flash quads with a soft radial starburst <code>CanvasTexture</code>, and limited hitstop to kills only.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>10</td><td>Auto-Shot locked onto indoor zombies through solid East warehouse wall</td><td>Enforced strict ray-vs-AABB obstruction rejection in idle target picking so Auto-Shot only acquires clear line-of-sight targets (and mounted dual-sided glowing <code>EXIT</code> signage on both interior &amp; exterior doorway faces).</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>11</td><td>Character whipped away from their shot direction after kills or HUD clicks</td><td>Recorded <code>lastShotYaw</code> on every shot with <code>holdingShotFacing</code> retention, snapped manual tap-shots onto target before firing, and restricted <code>pointermove</code> aiming strictly to <code>e.target === canvas</code> so HUD interactions never hijack aim.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>12</td><td>Ocean plane North/West black void cutoff &amp; floating open-sea foam line</td><td>Expanded <code>seaGeom</code> to <code>140×130m</code> wrapping seamlessly around the dockside warehouse and replaced the infinite <code>x = 17.55</code> foam band with a true quay-box SDF (<code>quayD</code>) + pier SDF so foam laps only along real seawall &amp; pier edges.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>13</td><td>Sideways Z-teleport when stepping East off Dock Apron corners toward the pier</td><td>Replaced abrupt <code>x &lt;= 17.55</code> clamping in <code>clampPlayablePosition()</code> with minimum-penetration seawall corner resolution so players and zombies slide smoothly along the concrete quay step.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>14</td><td>Mid-spawn preview freeze &amp; spawn jitter collider overlap</td><td><code>setManualPreview()</code> now finalizes <code>spawnAnim</code> scale/height before pausing AI, and <code>spawnOne()</code> runs <code>resolveMovement()</code> immediately after spawn jitter so zombies never emerge overlapping crates or bollards.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>15</td><td>Clay / Greybox preset drift on newly spawned zombies, Brute gear &amp; <code>EXIT</code> sign</td><td>Tracked <code>pbr.lastSettings</code> in <code>PBRMaterialRegistry</code>, registered <code>sharedBruteIronMat</code>, hid glowing Runner/Brute eyes when <code>albedo === false</code>, and wired <code>exitSignMat</code> emissive/albedo toggles into <code>setEmergencyVisible()</code> and <code>setAlbedoDecorVisible()</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>16</td><td>Residual damage flash/knockback on <code>Reset Wave 1</code> &amp; silent <code>+5 Swarm</code> cap</td><td>Cleared <code>opKnockVel</code>, <code>playerFlinchTimer</code>, <code>playerArmorFlash</code>, <code>playerHurtFlash</code>, and soldier emissive tints on Wave 1 reset, and added a <code>SWARM AT MAX (16/16)</code> HUD banner when the pool is full.</td><td><span class="bug-fixed">FIXED</span></td></tr>
           </tbody>
         </table>
       </section>

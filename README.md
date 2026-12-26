@@ -13,7 +13,7 @@ Interactive **Three.js PBR Realism Lab** and playable **Top-Down 3D Tactical Sho
 - **3-Way Camera System**: `Top-Down 3D` (default wide `21.5m` zoom, scroll / `-` `+` range `8.5m–32m`, overhead pipe cutaway), `Isometric 3/4`, and obstacle-aware `Orbit Inspect`.
 - **Tactile Combat, Smart Auto-Shot & Analytical 2-Bone IK**: Toggleable `Auto-Shot` (`Q` / HUD pill, ON by default with strict ray-vs-AABB line-of-sight checks), **Shot-Facing Retention** (character stays positioned facing the exact direction they shoot and HUD hovers never hijack aim), analytical 2-Bone Arm IK locking both hands onto the rifle, directional locomotion & `Space` dive-dodge, brass shell casings, radial starburst muzzle flash, shared matte-wet blood decals, kill hitstop, and zero-dependency procedural Web Audio SFX.
 - **60+ FPS 16-Zombie Pooled Swarm Engine**: Pre-allocated `SkeletonUtils.clone` pool, 3 archetypes (*Shambler*, *Runner*, *Brute*), Boids separation + 2-iteration positional relaxation, flank-ring encirclement, doorway funneling, anti-stuck tangent steering, and escalating Wave Director.
-- **Full Technical Handbook & Asset Pipeline Docs**: Open [`/docs.html`](public/docs.html) (or click **Docs ↗** inside the live HUD) for the full Render Graph diagram, Asset Pipeline inventory, Deep-Dive Technical Lingo Glossary, and 11-Bug Hunt Log.
+- **Full Technical Handbook & Asset Pipeline Docs**: Open [`/docs.html`](public/docs.html) (or click **Docs ↗** inside the live HUD) for the full Render Graph diagram, Asset Pipeline inventory, Deep-Dive Technical Lingo Glossary, and 16-Bug Hunt Log.
 
 ## Quick Start
 ```bash

@@ -99,6 +99,9 @@ export class ZombieSwarmManager {
     this.totalKills = 0;
     this.manualPreview = false;
     this.previewClip = "Shamble";
+    this.albedoEnabled = true;
+
+    this.pbr.registerModelMaterial(sharedBruteIronMat);
 
     // Pre-allocate full pool of 16 rigged zombies up front (ZERO runtime allocation spikes!)
     for (let i = 0; i < MAX_SWARM_POOL; i++) {
@@ -375,13 +378,15 @@ export class ZombieSwarmManager {
       -0.35,
       sp.z + (Math.random() - 0.5) * 0.4
     );
-    slot.root.rotation.set(0, Math.atan2(playerPos.x - sp.x, playerPos.z - sp.z), 0);
+    this.resolveMovement(slot.root.position, 0, 0, 0.42 * arch.scale);
+    slot.root.rotation.set(0, Math.atan2(playerPos.x - slot.root.position.x, playerPos.z - slot.root.position.z), 0);
     slot.lastCheckX = slot.root.position.x;
     slot.lastCheckZ = slot.root.position.z;
 
-    // Apply subtle archetype tint + distinct wet/matte roughness + silhouette gear!
+    // Apply subtle archetype tint + distinct wet/matte roughness + silhouette gear (respecting live PBR/Clay settings!)
     const shamblerAltTint = slot.id % 2 === 0 ? arch.tint : 0xc0c9be;
     const chosenTint = archetypeKey === "shambler" ? shamblerAltTint : arch.tint;
+    const curSettings = this.pbr.lastSettings || { albedo: true, roughness: true };
     for (const m of slot.materials) {
       if (m.emissive) m.emissive.setRGB(0, 0, 0);
       const reg = this.pbr.entries.find((e) => e.mat === m);
@@ -389,8 +394,8 @@ export class ZombieSwarmManager {
         reg.defaults.color.setHex(chosenTint);
         reg.defaults.roughness = arch.roughnessScale;
       }
-      if (m.map !== null) m.color.setHex(chosenTint);
-      m.roughness = arch.roughnessScale;
+      if (curSettings.albedo) m.color.setHex(chosenTint);
+      m.roughness = curSettings.roughness ? arch.roughnessScale : 0.68;
     }
 
     if (slot.gear) {
@@ -398,7 +403,8 @@ export class ZombieSwarmManager {
         slot.gear.hardHat.visible = archetypeKey === "shambler" && slot.id % 3 !== 2;
       }
       if (slot.gear.eyeGroup) {
-        slot.gear.eyeGroup.visible = archetypeKey === "runner" || archetypeKey === "brute";
+        slot.gear.eyeGroup.visible =
+          this.albedoEnabled && (archetypeKey === "runner" || archetypeKey === "brute");
         const eyeMat = archetypeKey === "brute" ? sharedBruteEyeMat : sharedRunnerEyeMat;
         for (const c of slot.gear.eyeGroup.children) c.material = eyeMat;
       }
@@ -509,11 +515,25 @@ export class ZombieSwarmManager {
     }
   }
 
+  setAlbedoEnabled(v) {
+    this.albedoEnabled = v;
+    for (const z of this.pool) {
+      if (z.gear?.eyeGroup) {
+        z.gear.eyeGroup.visible =
+          v && z.active && !z.dead && (z.archetypeKey === "runner" || z.archetypeKey === "brute");
+      }
+    }
+  }
+
   setManualPreview(clipName) {
     this.manualPreview = true;
     this.previewClip = clipName;
     for (const z of this.pool) {
       if (!z.active || z.dead) continue;
+      // Finalize any in-progress spawn emergence so previewed zombies are never frozen tiny/sunken!
+      z.spawnAnim = 0;
+      z.root.position.y = 0;
+      z.root.scale.setScalar(z.archetype.scale);
       z.mixer.stopAllAction();
       z.currentAnim = null;
       const act = z.actions[clipName];

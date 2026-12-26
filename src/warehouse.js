@@ -1417,22 +1417,23 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
         col += vec3(0.55, 0.72, 0.92) * moonSpec * 0.9;
 
         // Warm sodium harbor lamp & moored workboat reflections shimmering on the water!
-        col += calcLampSpec(vWorldPos, N, V, uDockLamp1, vec3(1.0, 0.68, 0.30), 2.8);
-        col += calcLampSpec(vWorldPos, N, V, uDockLamp2, vec3(1.0, 0.68, 0.30), 2.8);
-        col += calcLampSpec(vWorldPos, N, V, uBoatLight, vec3(1.0, 0.50, 0.22), 2.2);
+        col += calcLampSpec(vWorldPos, N, V, uDockLamp1, vec3(1.0, 0.68, 0.30), 1.9);
+        col += calcLampSpec(vWorldPos, N, V, uDockLamp2, vec3(1.0, 0.68, 0.30), 1.9);
+        col += calcLampSpec(vWorldPos, N, V, uBoatLight, vec3(1.0, 0.50, 0.22), 1.8);
 
-        // Animated white shoreline foam lapping along the concrete seawall (x ≈ 17.5) & pier perimeter!
-        float waveRipple = sin(vWorldPos.z * 1.4 + uTime * 2.4 + n1.x * 4.0) * 0.16;
-        float wallDist = abs(vWorldPos.x - 17.55 + waveRipple);
-        float wallFoam = smoothstep(0.55, 0.0, wallDist) * step(17.1, vWorldPos.x);
+        // True SDF shoreline foam lapping ONLY along the actual quay/dock seawall & pier perimeter!
+        float waveRipple = sin((vWorldPos.z + vWorldPos.x * 0.4) * 1.4 + uTime * 2.4 + n1.x * 4.0) * 0.14;
+        vec2 quayD = abs(vWorldPos.xz - vec2(3.0, 0.0)) - vec2(14.55, 10.0);
+        float quaySigned = length(max(quayD, 0.0)) + min(max(quayD.x, quayD.y), 0.0);
+        float wallFoam = smoothstep(0.55, 0.0, abs(quaySigned + waveRipple)) * smoothstep(-0.25, 0.05, quaySigned);
 
-        // Foam lapping along the outer pier edges (x ≈ 25.2 and z ≈ ±7.5)
+        // Foam lapping along the outer timber pier edges (x: 17.5 -> 25.2, z: -7.5 -> +7.5)
         vec2 pierD = abs(vWorldPos.xz - vec2(21.35, 0.0)) - vec2(3.85, 7.5);
-        float pierEdge = abs(length(max(pierD, 0.0)) + min(max(pierD.x, pierD.y), 0.0) + waveRipple * 0.6);
-        float pierFoam = smoothstep(0.45, 0.0, pierEdge) * smoothstep(17.4, 18.2, vWorldPos.x);
+        float pierSigned = length(max(pierD, 0.0)) + min(max(pierD.x, pierD.y), 0.0);
+        float pierFoam = smoothstep(0.42, 0.0, abs(pierSigned + waveRipple * 0.6)) * smoothstep(-0.15, 0.1, pierSigned) * smoothstep(17.4, 18.2, vWorldPos.x);
 
-        float foam = clamp(max(wallFoam, pierFoam) * (0.45 + 0.55 * smoothstep(-0.15, 0.25, n2.x)), 0.0, 0.82);
-        col = mix(col, vec3(0.62, 0.74, 0.82), foam * 0.65);
+        float foam = clamp(max(wallFoam, pierFoam) * (0.42 + 0.52 * smoothstep(-0.15, 0.25, n2.x)), 0.0, 0.72);
+        col = mix(col, vec3(0.58, 0.70, 0.78), foam * 0.58);
 
         // Seamless exponential harbor night fog fade into distant horizon
         float camDist = length(cameraPosition - vWorldPos);
@@ -1444,10 +1445,11 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     `,
   });
 
-  const seaGeom = new THREE.PlaneGeometry(66, 96, 84, 112);
+  // Wide 140×130m ocean wrapping seamlessly around North, South, and East of the dockside warehouse (zero black void cutoffs!)
+  const seaGeom = new THREE.PlaneGeometry(140, 130, 110, 110);
   seaGeom.rotateX(-Math.PI / 2);
   const seaMesh = new THREE.Mesh(seaGeom, seaMat);
-  seaMesh.position.set(48.5, -0.78, 0);
+  seaMesh.position.set(32.0, -0.78, 0);
   docksGroup.add(seaMesh);
 
   scene.add(docksGroup);
@@ -1593,15 +1595,24 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
    */
   function clampPlayablePosition(pos, radius = 0.42) {
     pos.x = THREE.MathUtils.clamp(pos.x, -W / 2 + 0.65, 24.55 - radius);
+    const pierMaxZ = 7.05 - radius;
+    const apronMaxX = 17.55 - radius;
     if (pos.x <= W / 2 - 0.1) {
       // Inside Warehouse
       pos.z = THREE.MathUtils.clamp(pos.z, -D / 2 + 0.65, D / 2 - 0.65);
-    } else if (pos.x <= 17.55) {
-      // Outside Concrete Dock Apron
-      pos.z = THREE.MathUtils.clamp(pos.z, -9.3 + radius, 9.3 - radius);
     } else {
-      // Timber Harbor Pier extending over the sea
-      pos.z = THREE.MathUtils.clamp(pos.z, -7.05 + radius, 7.05 - radius);
+      // Outside Concrete Dock Apron + Narrower Timber Harbor Pier
+      pos.z = THREE.MathUtils.clamp(pos.z, -9.3 + radius, 9.3 - radius);
+      // Smooth corner resolution at the seawall step between wide Dock Apron and narrower Pier (no sideways Z-teleport!)
+      if (pos.x > apronMaxX && Math.abs(pos.z) > pierMaxZ) {
+        const penX = pos.x - apronMaxX;
+        const penZ = Math.abs(pos.z) - pierMaxZ;
+        if (penX < penZ) {
+          pos.x = apronMaxX;
+        } else {
+          pos.z = Math.sign(pos.z) * pierMaxZ;
+        }
+      }
     }
   }
 
@@ -1628,6 +1639,10 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       decorGroup.visible = v;
       footprintsAlbedoOn = v;
       for (const fp of footprints) fp.mesh.visible = v;
+      exitSignMat.map = v ? exitTex : null;
+      exitSignMat.color.setHex(v ? 0xffffff : 0x8c9298);
+      exitSignMat.emissiveIntensity = v && emergencyActive ? 2.6 : 0.0;
+      exitSignMat.needsUpdate = true;
     },
     setOverheadVisible(v) {
       overheadActive = v;
@@ -1641,6 +1656,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       emergencyLight.visible = v;
       exitSignLight.visible = v;
       if (emergencyLensMat) emergencyLensMat.emissiveIntensity = v ? 3.0 : 0.0;
+      exitSignMat.emissiveIntensity = v && exitSignMat.map !== null ? 2.6 : 0.0;
     },
     setFogVisible(v) {
       fogActive = v;

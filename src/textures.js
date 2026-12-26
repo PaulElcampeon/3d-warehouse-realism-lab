@@ -21,6 +21,7 @@ export class PBRMaterialRegistry {
   constructor(maxAniso = 8) {
     this.maxAniso = maxAniso;
     this.entries = [];
+    this.lastSettings = { albedo: true, normal: true, roughness: true, metallic: true, ao: true, normalScale: 1.2, useScanned: true };
   }
 
   createSet(
@@ -119,6 +120,7 @@ export class PBRMaterialRegistry {
   }
 
   applySettings({ albedo, normal, roughness, metallic, ao, normalScale, useScanned = true }) {
+    this.lastSettings = { albedo, normal, roughness, metallic, ao, normalScale, useScanned };
     for (const entry of this.entries) {
       const { mat, proceduralMaps, scannedMaps, defaults } = entry;
       const usingScan = Boolean(useScanned && scannedMaps);
