@@ -283,7 +283,9 @@ async function init() {
   const [
     hdrTex,
     soldierGLTF,
-    zombieGLTF,
+    zombieShamblerGLTF,
+    zombieRunnerGLTF,
+    zombieBruteGLTF,
     gunGLTF,
     crateGLTF,
     palletGLTF,
@@ -305,7 +307,9 @@ async function init() {
   ] = await Promise.all([
     loadHDR("/textures/hdri/warehouse.hdr").catch(() => null),
     loadGLB("/models/soldier_online.glb"),
-    loadGLB("/models/zombie_online.glb"),
+    loadGLB("/models/zombie_shambler.glb"),
+    loadGLB("/models/zombie_runner.glb"),
+    loadGLB("/models/zombie_brute.glb"),
     loadGLB("/models/gun_online.glb"),
     loadGLB("/models/crate.glb"),
     loadGLB("/models/pallet.glb"),
@@ -919,10 +923,14 @@ async function init() {
     updatePlayerHUD();
   }
 
-  // ─── 3. Initialize Pre-Allocated 16-Zombie Pooled 4-Zone Mission Director ──
+  // ─── 3. Initialize Pre-Allocated 16-Zombie Pooled 5-Sector Mission Director ──
   swarm = new ZombieSwarmManager({
     scene,
-    zombieGLTF,
+    zombieModels: {
+      shambler: zombieShamblerGLTF,
+      runner: zombieRunnerGLTF,
+      brute: zombieBruteGLTF,
+    },
     hardhatScene: hardhatGLTF.scene,
     pbr,
     warehouse,
@@ -1266,14 +1274,15 @@ async function init() {
       return;
     }
     ammo--;
-    fireCooldown = 0.165;
-    muzzleTimer = 0.065;
-    muzzleLight.intensity = 58;
+    fireCooldown = 0.175;
+    muzzleTimer = 0.055;
+    // Soft, eye-friendly muzzle light (smooth fade in animate loop — zero harsh strobe!)
+    muzzleLight.intensity = 26;
     flashStarGroup.visible = true;
     flashStarGroup.rotation.z = Math.random() * Math.PI;
-    flashStarGroup.scale.setScalar(0.85 + Math.random() * 0.45);
-    rifleRecoil = 0.14;
-    camShake = Math.max(camShake, 0.13);
+    flashStarGroup.scale.setScalar(0.8 + Math.random() * 0.35);
+    rifleRecoil = 0.11;
+    // ZERO random camera shake or camera kick on standard gunshots (eliminates motion-sickness/jaggedness during Auto-Shot!)
 
     sound.playGunshot();
     spawnShellCasing();
@@ -1283,12 +1292,11 @@ async function init() {
     lastShotYaw = Math.atan2(forward.x, forward.z);
     holdingShotFacing = true;
     spawnGunSmoke(start);
-    camKick.addScaledVector(forward, -0.18);
 
     impactLight.position.copy(end).add(new THREE.Vector3(0, 0.15, 0));
     impactLight.color.setHex(hitZombie ? 0xff4433 : hitBarrel ? 0xff7722 : 0xffc066);
-    impactLight.intensity = hitZombie || hitBarrel ? 24 : 16;
-    impactLightTimer = 0.065;
+    impactLight.intensity = hitZombie || hitBarrel ? 12 : 8;
+    impactLightTimer = 0.05;
 
     if (hitZombie) {
       const shotDist = start.distanceTo(end);
@@ -1309,7 +1317,6 @@ async function init() {
         isCrit ? "crit" : ""
       );
       if (killed) {
-        hitstopTimer = 0.028; // Only micro-hitstop on kills so rapid auto-fire stays silky smooth!
         comboCount++;
         comboTimer = 4.2;
       }
@@ -1869,6 +1876,27 @@ async function init() {
     );
   }
 
+  let lockedAutoTarget = null;
+  const _smoothLookAhead = new THREE.Vector3();
+
+  function hasClearLineOfSight(z) {
+    if (!isZombieOnScreen(z)) return false;
+    const dx = z.root.position.x - operator.position.x;
+    const dz = z.root.position.z - operator.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 12.5) return false;
+    if (d > 0.25) {
+      const ndx = dx / d;
+      const ndz = dz / d;
+      for (const box of warehouse.colliders) {
+        if (intersectRayAABB2D(operator.position.x, operator.position.z, ndx, ndz, box, d - 0.35) !== null) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   function animate() {
     requestAnimationFrame(animate);
     const rawDt = Math.min(clock.getDelta(), 0.05);
@@ -2103,34 +2131,33 @@ async function init() {
       bHead.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
     }
 
-    // Responsive mouse aim (with idle-cursor Auto-Shot threat assist that prioritizes visible targets!)
+    // Responsive mouse aim + Silky Sticky-Lock Auto-Shot (ZERO ping-ponging or jagged target snapping!)
     timeSinceMouseMove += dt;
+    let usingAutoAim = false;
     if (cameraMode !== "orbit") {
-      // Pick strictly ON-SCREEN, unobstructed, visible living zombie for idle Auto-Shot assist!
-      let nearestVisible = null;
-      let bestDist = Infinity;
+      // Keep sticky lock on current zombie until dead/offscreen/blocked OR another threat is much closer (>2.0m closer or melee range)
+      let lockedDist = Infinity;
+      if (lockedAutoTarget && hasClearLineOfSight(lockedAutoTarget)) {
+        lockedDist = Math.hypot(
+          lockedAutoTarget.root.position.x - operator.position.x,
+          lockedAutoTarget.root.position.z - operator.position.z
+        );
+      } else {
+        lockedAutoTarget = null;
+      }
+
+      let nearestVisible = lockedAutoTarget ? lockedAutoTarget.root.position : null;
+      let bestDist = lockedDist;
       for (const z of swarm.pool) {
-        if (!z.active || z.dead) continue;
-        if (!isZombieOnScreen(z)) continue;
-        const dx = z.root.position.x - operator.position.x;
-        const dz = z.root.position.z - operator.position.z;
-        const d = Math.hypot(dx, dz);
-        if (d > 12.5 || d >= bestDist) continue;
-        // Strict line-of-sight check against ALL walls, crates, barrels & shipping container!
-        let blocked = false;
-        if (d > 0.25) {
-          const ndx = dx / d;
-          const ndz = dz / d;
-          for (const box of warehouse.colliders) {
-            if (intersectRayAABB2D(operator.position.x, operator.position.z, ndx, ndz, box, d - 0.35) !== null) {
-              blocked = true;
-              break;
-            }
-          }
+        if (!z.active || z.dead || z === lockedAutoTarget) continue;
+        if (!hasClearLineOfSight(z)) continue;
+        const d = Math.hypot(z.root.position.x - operator.position.x, z.root.position.z - operator.position.z);
+        const switchThreshold = lockedAutoTarget ? (d < 2.6 ? lockedDist - 0.4 : lockedDist - 2.0) : Infinity;
+        if (d < bestDist && d < switchThreshold) {
+          bestDist = d;
+          lockedAutoTarget = z;
+          nearestVisible = z.root.position;
         }
-        if (blocked) continue;
-        bestDist = d;
-        nearestVisible = z.root.position;
       }
 
       let targetYaw = operator.rotation.y;
@@ -2140,6 +2167,7 @@ async function init() {
         (!hasMouseMoved || timeSinceMouseMove > 1.1) &&
         nearestVisible
       ) {
+        usingAutoAim = true;
         aimPoint.copy(nearestVisible);
         targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
       } else if (holdingShotFacing && !isPointerDown) {
@@ -2155,6 +2183,7 @@ async function init() {
         raycaster.ray.intersectPlane(groundPlane, aimPoint);
         targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
       } else if (nearestVisible) {
+        usingAutoAim = true;
         aimPoint.copy(nearestVisible);
         targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
       }
@@ -2165,7 +2194,8 @@ async function init() {
         let diff = targetYaw - operator.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        operator.rotation.y += diff * (1.0 - Math.exp(-18.0 * dt));
+        const turnRate = usingAutoAim ? 10.5 : 16.5;
+        operator.rotation.y += diff * (1.0 - Math.exp(-turnRate * dt));
       }
     }
 
@@ -2380,9 +2410,10 @@ async function init() {
       }
     }
 
-    // Muzzle flash, impact light, tracers, particles & spinning shell casings
+    // Muzzle flash (smooth eye-friendly exponential decay, zero strobe!), impact light, tracers, particles & shell casings
     if (muzzleTimer > 0) {
       muzzleTimer -= dt;
+      muzzleLight.intensity *= Math.exp(-24.0 * dt);
       if (muzzleTimer <= 0) {
         muzzleLight.intensity = 0;
         flashStarGroup.visible = false;
@@ -2390,6 +2421,7 @@ async function init() {
     }
     if (impactLightTimer > 0) {
       impactLightTimer -= dt;
+      impactLight.intensity *= Math.exp(-24.0 * dt);
       if (impactLightTimer <= 0) impactLight.intensity = 0;
     }
     if (explosionLightTimer > 0) {
@@ -2482,52 +2514,55 @@ async function init() {
       }
     }
 
-    // 3. Camera Modes (tracks seamlessly from Warehouse Interior out onto the Harbor Docks & Sea!)
-    camShake = Math.max(0, camShake - dt * 1.15);
-    camKick.multiplyScalar(Math.exp(-11.0 * dt));
-    if (cameraMode === "topdown") {
-      const rawAheadX = (aimPoint.x - operator.position.x) * 0.22;
-      const rawAheadZ = (aimPoint.z - operator.position.z) * 0.22;
-      _camLookAhead.set(
-        THREE.MathUtils.clamp(rawAheadX, -1.8, 1.8),
-        0,
-        THREE.MathUtils.clamp(rawAheadZ, -1.8, 1.8)
-      );
+    // 3. Silky Steadicam Camera Modes (ZERO white-noise jitter or target-switch camera lurch!)
+    camShake = Math.max(0, camShake - dt * 1.6);
+    camKick.multiplyScalar(Math.exp(-10.0 * dt));
+    // Smooth low-frequency sinusoidal tremor ONLY on big explosions/claw hits (never dizzy random white-noise!)
+    const sx = camShake > 0.005 ? Math.sin(elapsed * 26.0) * camShake * 0.42 : 0;
+    const sy = camShake > 0.005 ? Math.cos(elapsed * 21.0) * camShake * 0.30 : 0;
 
-      const sx = (Math.random() - 0.5) * camShake;
-      const sy = (Math.random() - 0.5) * camShake;
+    if (cameraMode === "topdown") {
+      // Gentle damped look-ahead (clamped to ±0.85m and slowly smoothed so Auto-Shot target switches NEVER jerk the camera!)
+      const rawAheadX = usingAutoAim ? 0 : (aimPoint.x - operator.position.x) * 0.14;
+      const rawAheadZ = usingAutoAim ? 0 : (aimPoint.z - operator.position.z) * 0.14;
+      _camLookAhead.set(
+        THREE.MathUtils.clamp(rawAheadX, -0.85, 0.85),
+        0,
+        THREE.MathUtils.clamp(rawAheadZ, -0.85, 0.85)
+      );
+      _smoothLookAhead.lerp(_camLookAhead, 1.0 - Math.exp(-2.8 * dt));
+
       const zTilt = topDownZoom * 0.24;
-      const focusX = operator.position.x + _camLookAhead.x;
-      const focusZ = operator.position.z * 0.82 + _camLookAhead.z - 0.3;
+      const focusX = operator.position.x + _smoothLookAhead.x;
+      const focusZ = operator.position.z * 0.82 + _smoothLookAhead.z - 0.3;
 
       _desiredCam.set(focusX + camKick.x + sx, topDownZoom + sy, focusZ + zTilt + camKick.z);
-      camera.position.lerp(_desiredCam, 1.0 - Math.exp(-7.5 * dt));
+      camera.position.lerp(_desiredCam, 1.0 - Math.exp(-6.2 * dt));
 
-      _lookTarget.set(focusX + camKick.x * 0.35, 0.5, focusZ + camKick.z * 0.35);
+      _lookTarget.set(focusX + camKick.x * 0.25, 0.5, focusZ + camKick.z * 0.25);
       camera.lookAt(_lookTarget);
     } else if (cameraMode === "iso") {
-      const rawAheadX = (aimPoint.x - operator.position.x) * 0.16;
-      const rawAheadZ = (aimPoint.z - operator.position.z) * 0.16;
+      const rawAheadX = usingAutoAim ? 0 : (aimPoint.x - operator.position.x) * 0.12;
+      const rawAheadZ = usingAutoAim ? 0 : (aimPoint.z - operator.position.z) * 0.12;
       _camLookAhead.set(
-        THREE.MathUtils.clamp(rawAheadX, -1.25, 1.25),
+        THREE.MathUtils.clamp(rawAheadX, -0.75, 0.75),
         0,
-        THREE.MathUtils.clamp(rawAheadZ, -1.25, 1.25)
+        THREE.MathUtils.clamp(rawAheadZ, -0.75, 0.75)
       );
+      _smoothLookAhead.lerp(_camLookAhead, 1.0 - Math.exp(-2.8 * dt));
 
-      const sx = (Math.random() - 0.5) * camShake;
-      const sy = (Math.random() - 0.5) * camShake;
       const scale = topDownZoom / 14.2;
-      const focusX = operator.position.x + _camLookAhead.x + 0.6;
-      const focusZ = operator.position.z * 0.78 + _camLookAhead.z - 0.5;
+      const focusX = operator.position.x + _smoothLookAhead.x + 0.6;
+      const focusZ = operator.position.z * 0.78 + _smoothLookAhead.z - 0.5;
 
       _desiredCam.set(
         focusX - 0.6 + camKick.x + sx,
         10.0 * scale + sy,
         focusZ + 10.6 * scale + camKick.z
       );
-      camera.position.lerp(_desiredCam, 1.0 - Math.exp(-6.5 * dt));
+      camera.position.lerp(_desiredCam, 1.0 - Math.exp(-5.8 * dt));
 
-      _lookTarget.set(focusX + camKick.x * 0.4, 0.55, focusZ + camKick.z * 0.4);
+      _lookTarget.set(focusX + camKick.x * 0.25, 0.55, focusZ + camKick.z * 0.25);
       camera.lookAt(_lookTarget);
     } else {
       orbit.update();

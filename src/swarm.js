@@ -6,41 +6,35 @@ export const MAX_SWARM_POOL = 16;
 const ARCHETYPES = {
   shambler: {
     label: "Shambler",
-    scale: 1.04,
+    scale: 1.02,
     hp: 3,
-    shambleSpeed: 0.72,
-    walkSpeed: 1.28,
+    shambleSpeed: 0.78,
+    walkSpeed: 1.32,
     damage: 18,
     knockResist: 1.0,
     attackRange: 1.85,
-    tint: 0xd8d3c8,
-    roughnessScale: 0.88,
     pipColor: 0xef4444,
   },
   runner: {
     label: "Runner",
-    scale: 0.94,
+    scale: 0.98,
     hp: 2,
-    shambleSpeed: 1.35,
-    walkSpeed: 2.05,
+    shambleSpeed: 1.45,
+    walkSpeed: 2.15,
     damage: 14,
     knockResist: 1.25,
     attackRange: 1.75,
-    tint: 0xaa6c6c, // blood-soaked dark crimson runner
-    roughnessScale: 0.44, // wet glistening blood sheen
     pipColor: 0xf97316,
   },
   brute: {
     label: "Brute",
-    scale: 1.26,
+    scale: 1.04, // Already sculpted 2.03m tall!
     hp: 6,
-    shambleSpeed: 0.62,
-    walkSpeed: 0.96,
+    shambleSpeed: 0.68,
+    walkSpeed: 1.02,
     damage: 28,
     knockResist: 0.45,
-    attackRange: 2.15,
-    tint: 0x9cb89c, // pale sickly heavy brute
-    roughnessScale: 0.72,
+    attackRange: 2.2,
     pipColor: 0xa855f7,
   },
 };
@@ -168,18 +162,8 @@ const SPAWN_POINTS = [
   { x: 35.4, z: 1.8 },
 ];
 
-// Shared geometries & pre-allocated scratch math (zero per-frame GC!)
+// Shared geometry & pre-allocated scratch math (zero per-frame GC!)
 const sharedPipGeom = new THREE.PlaneGeometry(0.15, 0.042);
-const sharedEyeGeom = new THREE.SphereGeometry(0.017, 8, 8);
-const sharedPauldronGeom = new THREE.BoxGeometry(0.16, 0.14, 0.20);
-const sharedRebarGeom = new THREE.CylinderGeometry(0.015, 0.015, 0.46, 8);
-const sharedBruteIronMat = new THREE.MeshStandardMaterial({
-  color: 0x35251e,
-  roughness: 0.62,
-  metalness: 0.78,
-});
-const sharedRunnerEyeMat = new THREE.MeshBasicMaterial({ color: 0xff3b1f });
-const sharedBruteEyeMat = new THREE.MeshBasicMaterial({ color: 0xd946ef });
 
 const _zEuler = new THREE.Euler();
 const _zQuat = new THREE.Quaternion();
@@ -187,7 +171,7 @@ const _zQuat = new THREE.Quaternion();
 export class ZombieSwarmManager {
   constructor({
     scene,
-    zombieGLTF,
+    zombieModels,
     hardhatScene = null,
     pbr,
     warehouse,
@@ -210,7 +194,7 @@ export class ZombieSwarmManager {
     this.onMissionComplete = onMissionComplete;
 
     this.pool = [];
-    this.wave = 1; // Current mission zone number (1..4)
+    this.wave = 1; // Current mission sector number (1..5)
     this.currentZoneIdx = 0;
     this.zonePhase = "combat"; // "combat" | "advance" | "extract" | "complete"
     this.missionComplete = false;
@@ -222,36 +206,48 @@ export class ZombieSwarmManager {
     this.previewClip = "Shamble";
     this.albedoEnabled = true;
 
-    this.pbr.registerModelMaterial(sharedBruteIronMat);
-
-    // Pre-allocate full pool of 16 rigged zombies up front (ZERO runtime allocation spikes!)
+    // Pre-allocate full 16-zombie pool with 3 distinct high-detail MIT sculpted models:
+    // 8x Shambler (23.5K tris), 5x Runner (23.5K tris), 3x Brute (33K tris, 2.03m butcher!)
+    const poolRecipe = [
+      "shambler", "shambler", "shambler", "shambler",
+      "shambler", "shambler", "shambler", "shambler",
+      "runner", "runner", "runner", "runner", "runner",
+      "brute", "brute", "brute",
+    ];
     for (let i = 0; i < MAX_SWARM_POOL; i++) {
-      this.pool.push(this._createPooledZombie(zombieGLTF, i));
+      const modelKey = poolRecipe[i];
+      const gltf = zombieModels[modelKey] || zombieModels.shambler;
+      this.pool.push(this._createPooledZombie(gltf, i, modelKey));
     }
 
     this.startZone(0, { x: -40.5, z: 1.2 });
   }
 
-  _createPooledZombie(zombieGLTF, id) {
+  _createPooledZombie(zombieGLTF, id, modelKey = "shambler") {
     const root = SkeletonUtils.clone(zombieGLTF.scene);
     root.visible = false;
 
     const materials = [];
     root.traverse((c) => {
       if (c.isMesh) {
+        // Hide unused Blender custom-bone-shape Icosphere helper meshes!
+        if (c.name.toLowerCase().includes("icosphere") || !c.material) {
+          c.visible = false;
+          return;
+        }
         c.castShadow = true;
         c.receiveShadow = true;
         c.frustumCulled = false;
-        // Clone material per pooled zombie so hit-flash & archetype tint stay isolated
+        // Clone material per pooled zombie so hit-flash stays isolated per zombie
         c.material = c.material.clone();
         this.pbr.registerModelMaterial(c.material);
         materials.push(c.material);
       }
     });
 
-    // Reusable 6-pip HP bar (up to Brute's 6 HP)
+    // Reusable 6-pip HP bar (positioned cleanly above Brute 2.15m or Shambler/Runner 1.92m)
     const hpGroup = new THREE.Group();
-    hpGroup.position.set(0, 2.02, 0);
+    hpGroup.position.set(0, modelKey === "brute" ? 2.22 : 1.96, 0);
     const hpPips = [];
     for (let i = 0; i < 6; i++) {
       const pip = new THREE.Mesh(
@@ -269,70 +265,51 @@ export class ZombieSwarmManager {
     const actions = {};
     for (const clip of zombieGLTF.animations) {
       const act = mixer.clipAction(clip);
-      if (clip.name === "Fall" || clip.name === "Hit") {
+      const isOnce =
+        clip.name === "Fall" ||
+        clip.name === "Hit" ||
+        clip.name.startsWith("Death") ||
+        clip.name.startsWith("Hit");
+      if (isOnce) {
         act.setLoop(THREE.LoopOnce, 1);
         act.clampWhenFinished = true;
       }
       actions[clip.name] = act;
     }
 
-    // Cache procedural secondary-motion bones (spine, chest, neck, head, jaw!)
+    // Cache procedural secondary-motion bones (supports both PascalCase Valle Morta & lowercase rigs!)
+    const findBone = (a, b) => root.getObjectByName(a) || root.getObjectByName(b) || null;
     const bones = {
-      spine: root.getObjectByName("spine"),
-      chest: root.getObjectByName("chest"),
-      neck: root.getObjectByName("neck"),
-      head: root.getObjectByName("head"),
-      jaw: root.getObjectByName("jaw"),
+      spine: findBone("Spine", "spine"),
+      chest: findBone("Chest", "chest"),
+      neck: findBone("Neck", "neck"),
+      head: findBone("Head", "head"),
+      jaw: findBone("Jaw", "jaw"),
     };
 
-    // Archetype bone-mounted gear props (pre-allocated & toggled cleanly on spawn!)
+    // Subtle dockworker hard-hat accent on ~1/3 of Shamblers for dockyard storytelling
     let hardHat = null;
-    if (this.hardhatScene && bones.head) {
+    if (modelKey === "shambler" && this.hardhatScene && bones.head && id % 3 === 0) {
       hardHat = this.hardhatScene.clone(true);
-      hardHat.scale.setScalar(1.05);
+      hardHat.scale.setScalar(1.0);
       hardHat.position.set(0, 0.14, 0.01);
-      hardHat.rotation.set(-0.14, (id % 2 === 0 ? 1 : -1) * 0.16, (id % 2 === 0 ? -1 : 1) * 0.12);
+      hardHat.rotation.set(-0.12, 0.12, -0.08);
       hardHat.traverse((c) => {
         if (c.isMesh) {
           c.castShadow = true;
           this.pbr.registerModelMaterial(c.material);
         }
       });
-      hardHat.visible = false;
+      hardHat.visible = true;
       bones.head.add(hardHat);
-    }
-
-    let eyeGroup = null;
-    if (bones.head) {
-      eyeGroup = new THREE.Group();
-      const eyeL = new THREE.Mesh(sharedEyeGeom, sharedRunnerEyeMat);
-      eyeL.position.set(-0.042, 0.075, 0.105);
-      const eyeR = new THREE.Mesh(sharedEyeGeom, sharedRunnerEyeMat);
-      eyeR.position.set(0.042, 0.075, 0.105);
-      eyeGroup.add(eyeL, eyeR);
-      eyeGroup.visible = false;
-      bones.head.add(eyeGroup);
-    }
-
-    let bruteGear = null;
-    if (bones.chest) {
-      bruteGear = new THREE.Group();
-      const pauldron = new THREE.Mesh(sharedPauldronGeom, sharedBruteIronMat);
-      pauldron.position.set(0.22, 0.16, 0.0);
-      pauldron.rotation.z = -0.3;
-      const rebar = new THREE.Mesh(sharedRebarGeom, sharedBruteIronMat);
-      rebar.position.set(-0.14, 0.24, -0.08);
-      rebar.rotation.set(0.45, 0.2, 0.55);
-      bruteGear.add(pauldron, rebar);
-      bruteGear.visible = false;
-      bones.chest.add(bruteGear);
     }
 
     return {
       id,
+      modelKey,
       root,
       bones,
-      gear: { hardHat, eyeGroup, bruteGear },
+      gear: { hardHat },
       materials,
       hpGroup,
       hpPips,
@@ -341,8 +318,8 @@ export class ZombieSwarmManager {
       currentAnim: null,
       active: false,
       dead: false,
-      archetype: ARCHETYPES.shambler,
-      archetypeKey: "shambler",
+      archetype: ARCHETYPES[modelKey] || ARCHETYPES.shambler,
+      archetypeKey: modelKey,
       hp: 3,
       maxHp: 3,
       hitTimer: 0,
@@ -355,7 +332,7 @@ export class ZombieSwarmManager {
       lastAttackPhase: 0,
       alerted: false,
       animSeed: id * 1.73 + Math.random() * 6.28,
-      speedJitter: 0.92 + Math.random() * 0.18,
+      speedJitter: 0.92 + Math.random() * 0.16,
       wetSteps: 0,
       stepPrintTimer: 0.4,
       stepFootSide: 1,
@@ -410,10 +387,20 @@ export class ZombieSwarmManager {
     }
   }
 
+  _resolveClipName(z, logicalName) {
+    // Map logical animation states cleanly onto Valle Morta's 9-clip library (with legacy fallback!)
+    if (z.actions[logicalName]) return logicalName;
+    if (logicalName === "Shamble") return z.actions.Walk ? "Walk" : "Idle";
+    if (logicalName === "Hit") return z.actions.HitBody ? "HitBody" : "Hit";
+    if (logicalName === "Fall") return z.actions.DeathBack ? "DeathBack" : "Fall";
+    return Object.keys(z.actions)[0];
+  }
+
   _setAnim(z, name, fadeSec = 0.2, forceRestart = false, randomPhase = false) {
-    const next = z.actions[name];
+    const resolved = this._resolveClipName(z, name);
+    const next = z.actions[resolved];
     if (!next) return;
-    if (z.currentAnim === name && !forceRestart) return;
+    if (z.currentAnim === resolved && !forceRestart) return;
     const prev = z.currentAnim ? z.actions[z.currentAnim] : null;
     next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
     if (randomPhase) {
@@ -422,7 +409,7 @@ export class ZombieSwarmManager {
     if (prev && prev !== next) {
       prev.crossFadeTo(next, fadeSec, false);
     }
-    z.currentAnim = name;
+    z.currentAnim = resolved;
   }
 
   _updateHPBar(z) {
@@ -469,7 +456,9 @@ export class ZombieSwarmManager {
   }
 
   spawnOne(archetypeKey, playerPos, explicitPos = null) {
-    const slot = this.pool.find((z) => !z.active);
+    // Match the exact sculpted GLB archetype pool slot (Shambler / Runner / Brute) first!
+    let slot = this.pool.find((z) => !z.active && z.modelKey === archetypeKey);
+    if (!slot) slot = this.pool.find((z) => !z.active);
     if (!slot) return null;
 
     const arch = ARCHETYPES[archetypeKey] || ARCHETYPES.shambler;
@@ -485,7 +474,7 @@ export class ZombieSwarmManager {
     slot.flashTimer = 0;
     slot.whipTimer = 0;
     slot.whipSide = 1;
-    slot.spawnAnim = 0.45; // smooth rising emerge-from-shadow spawn!
+    slot.spawnAnim = 0.42; // smooth rising emerge-from-shadow spawn!
     slot.deadTimer = 0;
     slot.attackHitDone = false;
     slot.lastAttackPhase = 0;
@@ -494,10 +483,10 @@ export class ZombieSwarmManager {
     slot.detourTimer = 0;
     slot.stuckCheckTimer = 0.5;
     slot.root.visible = true;
-    slot.root.scale.setScalar(arch.scale * 0.4);
+    slot.root.scale.setScalar(arch.scale * 0.45);
     slot.root.position.set(
       sp.x + (Math.random() - 0.5) * 0.4,
-      -0.35,
+      -0.32,
       sp.z + (Math.random() - 0.5) * 0.4
     );
     this.resolveMovement(slot.root.position, 0, 0, 0.42 * arch.scale);
@@ -505,51 +494,29 @@ export class ZombieSwarmManager {
     slot.lastCheckX = slot.root.position.x;
     slot.lastCheckZ = slot.root.position.z;
 
-    // Apply subtle archetype tint + distinct wet/matte roughness + silhouette gear (respecting live PBR/Clay settings!)
-    const shamblerAltTint = slot.id % 2 === 0 ? arch.tint : 0xc0c9be;
-    const chosenTint = archetypeKey === "shambler" ? shamblerAltTint : arch.tint;
-    const curSettings = this.pbr.lastSettings || { albedo: true, roughness: true };
     for (const m of slot.materials) {
       if (m.emissive) m.emissive.setRGB(0, 0, 0);
-      const reg = this.pbr.entries.find((e) => e.mat === m);
-      if (reg) {
-        reg.defaults.color.setHex(chosenTint);
-        reg.defaults.roughness = arch.roughnessScale;
-      }
-      if (curSettings.albedo) m.color.setHex(chosenTint);
-      m.roughness = curSettings.roughness ? arch.roughnessScale : 0.68;
-    }
-
-    if (slot.gear) {
-      if (slot.gear.hardHat) {
-        slot.gear.hardHat.visible = archetypeKey === "shambler" && slot.id % 3 !== 2;
-      }
-      if (slot.gear.eyeGroup) {
-        slot.gear.eyeGroup.visible =
-          this.albedoEnabled && (archetypeKey === "runner" || archetypeKey === "brute");
-        const eyeMat = archetypeKey === "brute" ? sharedBruteEyeMat : sharedRunnerEyeMat;
-        for (const c of slot.gear.eyeGroup.children) c.material = eyeMat;
-      }
-      if (slot.gear.bruteGear) {
-        slot.gear.bruteGear.visible = archetypeKey === "brute";
-      }
     }
     slot.wetSteps = 0;
 
-    // CRITICAL: stopAllAction() clears any previously clamped Fall/Hit clip weights!
+    // CRITICAL: stopAllAction() clears any previously clamped Death/Hit clip weights!
     slot.mixer.stopAllAction();
 
-    // Ensure non-Fall clips loop properly when reused from pool
+    // Ensure non-Death/Hit clips loop cleanly when reused from pool
     for (const [cname, act] of Object.entries(slot.actions)) {
       act.enabled = true;
       act.setEffectiveWeight(1);
-      const isOnce = cname === "Fall" || cname === "Hit";
+      const isOnce =
+        cname === "Fall" ||
+        cname === "Hit" ||
+        cname.startsWith("Death") ||
+        cname.startsWith("Hit");
       act.setLoop(isOnce ? THREE.LoopOnce : THREE.LoopRepeat, isOnce ? 1 : Infinity);
       act.clampWhenFinished = isOnce;
     }
 
     slot.currentAnim = null;
-    this._setAnim(slot, archetypeKey === "runner" ? "Walk" : "Shamble", 0.0, true, true);
+    this._setAnim(slot, archetypeKey === "runner" ? "Sprint" : "Walk", 0.0, true, true);
     slot.mixer.update(0);
     this._updateHPBar(slot);
     return slot;
@@ -682,12 +649,6 @@ export class ZombieSwarmManager {
 
   setAlbedoEnabled(v) {
     this.albedoEnabled = v;
-    for (const z of this.pool) {
-      if (z.gear?.eyeGroup) {
-        z.gear.eyeGroup.visible =
-          v && z.active && !z.dead && (z.archetypeKey === "runner" || z.archetypeKey === "brute");
-      }
-    }
   }
 
   setManualPreview(clipName) {
@@ -695,19 +656,20 @@ export class ZombieSwarmManager {
     this.previewClip = clipName;
     for (const z of this.pool) {
       if (!z.active || z.dead) continue;
-      // Finalize any in-progress spawn emergence so previewed zombies are never frozen tiny/sunken!
       z.spawnAnim = 0;
       z.root.position.y = 0;
       z.root.scale.setScalar(z.archetype.scale);
       z.mixer.stopAllAction();
       z.currentAnim = null;
-      const act = z.actions[clipName];
+      const resolved = this._resolveClipName(z, clipName);
+      const act = z.actions[resolved];
       if (act) {
         act.enabled = true;
-        act.setLoop(clipName === "Fall" ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
-        act.clampWhenFinished = clipName === "Fall";
+        const isOnce = resolved === "Fall" || resolved.startsWith("Death");
+        act.setLoop(isOnce ? THREE.LoopOnce : THREE.LoopRepeat, isOnce ? 1 : Infinity);
+        act.clampWhenFinished = isOnce;
       }
-      this._setAnim(z, clipName, 0.0, true);
+      this._setAnim(z, resolved, 0.0, true);
     }
   }
 
@@ -720,11 +682,15 @@ export class ZombieSwarmManager {
       for (const [cname, act] of Object.entries(z.actions)) {
         act.enabled = true;
         act.setEffectiveWeight(1);
-        const isOnce = cname === "Fall" || cname === "Hit";
+        const isOnce =
+          cname === "Fall" ||
+          cname === "Hit" ||
+          cname.startsWith("Death") ||
+          cname.startsWith("Hit");
         act.setLoop(isOnce ? THREE.LoopOnce : THREE.LoopRepeat, isOnce ? 1 : Infinity);
         act.clampWhenFinished = isOnce;
       }
-      this._setAnim(z, "Shamble", 0.0, true, true);
+      this._setAnim(z, "Walk", 0.0, true, true);
       z.mixer.update(0);
     }
   }
@@ -812,11 +778,13 @@ export class ZombieSwarmManager {
       z.dead = true;
       z.deadTimer = 3.0;
       this.totalKills += 1;
-      this._setAnim(z, "Fall", 0.12, true);
+      const deathClip = Math.random() < 0.55 ? "DeathBack" : "DeathFront";
+      this._setAnim(z, z.actions[deathClip] ? deathClip : "Fall", 0.12, true);
     } else {
-      z.hitTimer = 0.48 * z.archetype.knockResist;
+      z.hitTimer = 0.42 * z.archetype.knockResist;
       z.attackHitDone = false;
-      this._setAnim(z, "Hit", 0.08, true);
+      const hitClip = damage >= 2 && z.actions.HitHead ? "HitHead" : "HitBody";
+      this._setAnim(z, z.actions[hitClip] ? hitClip : "Hit", 0.08, true);
     }
     this._updateHPBar(z);
     return { killed: isKill };
@@ -1064,20 +1032,23 @@ export class ZombieSwarmManager {
 
         const isAggressive = z.alerted || distToPlayer <= 5.8;
         const speed = isAggressive ? z.archetype.walkSpeed : z.archetype.shambleSpeed;
-        const clipName = isAggressive ? "Walk" : "Shamble";
-        this._setAnim(z, clipName, 0.24);
+        // Distinct gait clips across our 3 sculpted zombie archetypes: Sprint for Runners, Run/Walk for Shamblers & Brutes!
+        const clipName =
+          z.archetypeKey === "runner"
+            ? isAggressive ? "Sprint" : "Run"
+            : isAggressive ? "Run" : "Walk";
+        this._setAnim(z, clipName, 0.22);
 
-        // Archetype-tuned gait cadence (frantic Runners, heavy stomping Brutes, uneven Shamblers!)
-        const gaitAct = z.actions[clipName];
+        const gaitAct = z.actions[this._resolveClipName(z, clipName)];
         if (gaitAct) {
           const baseScale =
             z.archetypeKey === "runner"
-              ? 1.52
+              ? 1.12
               : z.archetypeKey === "brute"
-                ? 0.72
+                ? 0.86
                 : isAggressive
-                  ? 1.05
-                  : 0.92;
+                  ? 1.02
+                  : 0.88;
           gaitAct.setEffectiveTimeScale(baseScale * z.speedJitter);
         }
 
