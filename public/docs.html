@@ -729,14 +729,14 @@
 
       <!-- 11. QA & BUG HUNT LOG -->
       <section id="qa">
-        <h2>QA Performance Benchmarks &amp; 23-Bug Hunt Log</h2>
+        <h2>QA Performance Benchmarks &amp; 30-Bug Hunt Log</h2>
         <div class="grid-3">
           <div class="stat"><div class="val">60–76 FPS</div><div class="lbl">Desktop HD (1440×900) · Mobile Landscape &amp; Portrait</div></div>
           <div class="stat"><div class="val">~60 MB Saved</div><div class="lbl">Lazy Procedural Maps · Adaptive Mobile GPU Profile</div></div>
           <div class="stat"><div class="val">0 Errors</div><div class="lbl">12/12 Multi-Viewport WebGL QA &amp; Zero 404s</div></div>
         </div>
 
-        <h3>23 Bugs &amp; Environment Refinements Caught &amp; Fixed</h3>
+        <h3>30 Bugs &amp; Environment Refinements Caught &amp; Fixed</h3>
         <table>
           <thead>
             <tr><th>#</th><th>Issue Discovered</th><th>Root Cause &amp; Verified Fix</th><th>Status</th></tr>
@@ -767,6 +767,11 @@
             <tr><td>23</td><td>Eager dual-texture download (~60 MB unused PNGs) &amp; missing favicon 404</td><td>Lazy-loaded Rust procedural <code>.png</code> maps in <code>PBRMaterialRegistry</code> only when 2K scans are turned off, and added inline SVG favicons to <code>index.html</code> and <code>docs.html</code> for zero console 404s.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>24</td><td>Intermittent black squares when shooting &amp; freezes on mobile/rapid fire</td><td>Replaced inverse-square <code>PointLight</code> falloff on muzzle/impact/explosion lights with linear decay + safe surface offsets, patched <code>UnrealBloomPass</code> &amp; <code>CinematicGradeShader</code> with <code>isnan</code>/<code>isinf</code> HDR clamps, pooled 100% of combat/warehouse FX (zero runtime Geometry/Material allocations), deduplicated &amp; mobile-downsampled textures, pre-compiled all shaders at startup, and added a direct-render mobile fast path.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>25</td><td>Camera Z drifted behind operator when walking far North into Forest &amp; Snowlands</td><td>Replaced legacy <code>operator.position.z * 0.82</code> camera damping with 1:1 <code>operator.position.z</code> tracking across the entire <code>140m × 120m</code> procedural multi-biome open world (Harbor, Harborview Town, Blackwood Forest, and Frostpeak Snowlands).</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>26</td><td>Harbor sodium floodlight pole stood in the middle of the East Dock Road opening (<code>x=18.2, z=-7.8</code>)</td><td>Moved the dock lamp pole cleanly to the western curb edge (<code>x=15.6, z=-8.2</code>), giving East Dock Road 100% unobstructed 5m clearance into Harborview Town.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>27</td><td>Harbor 4-gate funneling redirected open-world Town/Forest/Snow zombies South toward warehouse gates</td><td>Gated <code>gateXs</code> funneling strictly to <code>zz &gt; -9.5 &amp;&amp; playerPos.z &gt; -9.5</code> so open-world biome zombies chase directly with Boids separation &amp; tangent obstacle detour.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>28</td><td><code>Orbit Inspect</code> snapped 30m South toward old warehouse bounds when triggered in Snowlands/Forest</td><td>Restricted Orbit target bias to zombies within <code>14m</code> and expanded Orbit camera Z clamp to the full open-world range (<code>z ∈ [-94, +9.5]</code>).</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>29</td><td>Open-world biome patrols could delay Harbor sector gate unlocks &amp; linger after mission restart</td><td>Tagged open-world spawns with <code>isBiomePatrol</code>, excluded them from Harbor sector-clear checks, auto-recycled distant patrols (&gt;<code>48m</code>), and added <code>biomes.resetStreaming()</code> on mission restart.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>30</td><td><code>Clay / Greybox</code> preset left glowing lodge windows, blue frozen pond, signs &amp; green instanced pines colored + harbor rain persisted inside snowlands</td><td>Registered <code>pondMat</code> with <code>pbr</code>, added <code>biomes.setAlbedoEnabled()</code> for windows/signs/instanced pine clay override, and gated harbor rain strictly to <code>z &gt; -34</code> so Forest fireflies and Alpine snowfall stay pure.</td><td><span class="bug-fixed">FIXED</span></td></tr>
           </tbody>
         </table>
       </section>

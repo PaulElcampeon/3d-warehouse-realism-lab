@@ -965,7 +965,7 @@ async function init() {
     operator.position.set(-40.5, 0, 1.2);
     operator.rotation.y = Math.PI * 0.5;
     warehouse.resetStreaming();
-    biomes.updateStreaming(operator.position.x, operator.position.z);
+    biomes.resetStreaming();
     lastShotYaw = operator.rotation.y;
     holdingShotFacing = true;
     for (const m of soldierMaterials) m.emissive.setRGB(0, 0, 0);
@@ -1541,12 +1541,14 @@ async function init() {
     orbit.enabled = mode === "orbit";
     if (mode === "orbit") {
       isPointerDown = false;
-      const nearest = swarm.getNearestLivingPosition(operator.position) || operator.position;
-      const midX = operator.position.x * 0.65 + nearest.x * 0.35;
-      const midZ = operator.position.z * 0.65 + nearest.z * 0.35;
+      const nearest = swarm.getNearestLivingPosition(operator.position);
+      const useNearest =
+        nearest && Math.hypot(nearest.x - operator.position.x, nearest.z - operator.position.z) < 14.0;
+      const midX = useNearest ? operator.position.x * 0.65 + nearest.x * 0.35 : operator.position.x;
+      const midZ = useNearest ? operator.position.z * 0.65 + nearest.z * 0.35 : operator.position.z;
       orbit.target.set(midX, 1.0, midZ);
 
-      // Pick the first candidate Orbit camera offset whose line-of-sight isn't blocked by a support column!
+      // Pick the first candidate Orbit camera offset whose line-of-sight isn't blocked by a column/building (works across full open world!)
       const candidates = [
         [2.4, 3.8, 4.6],
         [-2.4, 3.8, 4.6],
@@ -1555,8 +1557,8 @@ async function init() {
       ];
       let chosen = candidates[0];
       for (const cand of candidates) {
-        const cx = THREE.MathUtils.clamp(midX + cand[0], warehouse.bounds.minX + 0.6, warehouse.bounds.maxX + 1.5);
-        const cz = THREE.MathUtils.clamp(midZ + cand[2], -warehouse.bounds.halfD + 0.6, warehouse.bounds.halfD - 0.6);
+        const cx = THREE.MathUtils.clamp(midX + cand[0], -73.0, 53.0);
+        const cz = THREE.MathUtils.clamp(midZ + cand[2], -94.0, 9.5);
         const rdx = midX - cx;
         const rdz = midZ - cz;
         const rlen = Math.hypot(rdx, rdz) || 1;
@@ -1954,6 +1956,7 @@ async function init() {
 
     for (const d of bloodDecals) d.mesh.visible = state.albedo && d.active;
     if (swarm) swarm.setAlbedoEnabled(state.albedo);
+    if (biomes) biomes.setAlbedoEnabled(state.albedo);
 
     gtaoPass.enabled = state.gtao;
 

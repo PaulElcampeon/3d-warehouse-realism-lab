@@ -671,15 +671,16 @@ export function buildProceduralBiomes({
   buildVehicle(11.5, -27.8, -Math.PI * 0.5, 0x924034, chunkTownE);
   buildVehicle(26.5, -20.0, Math.PI * 0.48, 0x4b5b6b, chunkTownE);
 
+  const signBoardMats = [];
   // Readable Glowing Biome Signposts guiding the player naturally across the open world!
   const addSignpost = (x, z, ry, title, subtitle, accentHex, grp) => {
     const g = new THREE.Group();
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.6, 8), matMetalPole);
     post.position.y = 1.3;
-    const board = new THREE.Mesh(
-      new THREE.BoxGeometry(2.3, 0.86, 0.10),
-      new THREE.MeshBasicMaterial({ map: createSignTexture(title, subtitle, "#111a24", accentHex) })
-    );
+    const signTex = createSignTexture(title, subtitle, "#111a24", accentHex);
+    const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+    signBoardMats.push({ mat: signMat, tex: signTex });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.86, 0.10), signMat);
     board.position.y = 2.45;
     g.add(post, board);
     g.position.set(x, 0, z);
@@ -779,6 +780,7 @@ export function buildProceduralBiomes({
       transparent: true,
       opacity: 0.86,
     });
+    pbr.registerModelMaterial(pondMat);
     const pondMesh = new THREE.Mesh(new THREE.CircleGeometry(1.0, 28).rotateX(-Math.PI / 2), pondMat);
     pondMesh.scale.set(8.2, 1, 5.2);
     pondMesh.position.set(12.0, 0.015, -64.0);
@@ -906,6 +908,8 @@ export function buildProceduralBiomes({
   // Build 3-Tier Layered InstancedMesh Pine Trees (renders 150+ lush pines in 4 draw calls total!)
   const dummy = new THREE.Object3D();
   const cTmp = new THREE.Color();
+  const clayMat = new THREE.MeshStandardMaterial({ color: 0x8c9298, roughness: 0.72, metalness: 0.0 });
+  const instancedPineMeshes = [];
 
   function buildInstancedPineGroup(trees, isSnow, targetGroup) {
     if (trees.length === 0) return;
@@ -918,6 +922,11 @@ export function buildProceduralBiomes({
     const lowCones = new THREE.InstancedMesh(coneLowGeom, matPineDark, trees.length);
     const midCones = new THREE.InstancedMesh(coneMidGeom, isSnow ? matSnowPineTop : matPineMid, trees.length);
     const topCones = new THREE.InstancedMesh(coneTopGeom, isSnow ? matSnowPineTop : matPineMid, trees.length);
+    instancedPineMeshes.push(
+      { mesh: lowCones, mat: matPineDark },
+      { mesh: midCones, mat: isSnow ? matSnowPineTop : matPineMid },
+      { mesh: topCones, mat: isSnow ? matSnowPineTop : matPineMid }
+    );
 
     trunks.castShadow = false;
     lowCones.castShadow = !isMobile;
@@ -1090,6 +1099,38 @@ export function buildProceduralBiomes({
   for (const ch of biomeChunks) ch.group.visible = ch.loaded;
   updateStreaming(-40.5, 1.2);
 
+  function resetStreaming() {
+    for (const chunk of biomeChunks) {
+      chunk.loaded = false;
+      chunk.everLoaded = false;
+      chunk.group.visible = false;
+    }
+    updateStreaming(-40.5, 1.2);
+  }
+
+  function setAlbedoEnabled(v) {
+    matWindowWarm.map = v ? windowTex : null;
+    matWindowWarm.emissiveMap = v ? windowTex : null;
+    matWindowWarm.color.setHex(v ? 0xffe2a8 : 0x8c9298);
+    matWindowWarm.emissiveIntensity = v ? 1.55 : 0.0;
+    matWindowWarm.needsUpdate = true;
+
+    matWindowCool.map = v ? windowTex : null;
+    matWindowCool.emissiveMap = v ? windowTex : null;
+    matWindowCool.color.setHex(v ? 0xbfe2ff : 0x8c9298);
+    matWindowCool.emissiveIntensity = v ? 1.15 : 0.0;
+    matWindowCool.needsUpdate = true;
+
+    for (const s of signBoardMats) {
+      s.mat.map = v ? s.tex : null;
+      s.mat.color.setHex(v ? 0xffffff : 0x8c9298);
+      s.mat.needsUpdate = true;
+    }
+    for (const ip of instancedPineMeshes) {
+      ip.mesh.material = v ? ip.mat : clayMat;
+    }
+  }
+
   // ── 8. Dynamic Biome Atmosphere & Weather Update (Zero Per-Frame Allocations!) ──
   const targetBg = new THREE.Color();
   const targetFog = new THREE.Color();
@@ -1176,6 +1217,11 @@ export function buildProceduralBiomes({
       ffMat.opacity = 0.6 + 0.32 * Math.sin(elapsed * 2.4);
     }
 
+    // Keep Harbor rain off while deep inside Blackwood Forest or Frostpeak Snowlands so weather stays pure per biome!
+    if (warehouse.rainLines) {
+      warehouse.rainLines.visible = dripsEnabled && playerPos.z > -34.0;
+    }
+
     return biome;
   }
 
@@ -1188,6 +1234,8 @@ export function buildProceduralBiomes({
     pondPos: { x: 12.0, z: -64.0, rx: 8.2, rz: 5.2 },
     getBiomeAt,
     updateStreaming,
+    resetStreaming,
+    setAlbedoEnabled,
     update,
   };
 }

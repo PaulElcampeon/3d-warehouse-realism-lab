@@ -1643,10 +1643,10 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     }
   }
 
-  // Tall Harbor Sodium Floodlight Poles across Sector 4 Docks & Sector 5 Pier!
+  // Tall Harbor Sodium Floodlight Poles across Sector 4 Docks & Sector 5 Pier (clear of East Dock Road x: 16.5..21.5!)
   const dockLampSpots = [];
   const dockLampPositions = [
-    { x: 18.2, z: -7.8, ry: Math.PI * 0.25, grp: chunkDocks },
+    { x: 15.6, z: -8.2, ry: Math.PI * 0.25, grp: chunkDocks },
     { x: 26.8, z: 7.4, ry: -Math.PI * 0.72, grp: chunkDocks },
     { x: 31.0, z: -6.8, ry: Math.PI * 0.22, grp: chunkPier },
     { x: 38.6, z: 6.7, ry: -Math.PI * 0.75, grp: chunkPier },
@@ -2468,6 +2468,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     },
     hemiLight,
     moonLight,
+    rainLines,
     securityGates,
     unlockGate,
     resetGates,

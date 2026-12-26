@@ -319,6 +319,7 @@ export class ZombieSwarmManager {
       currentAnim: null,
       active: false,
       dead: false,
+      isBiomePatrol: false,
       archetype: ARCHETYPES[modelKey] || ARCHETYPES.shambler,
       archetypeKey: modelKey,
       hp: 3,
@@ -467,6 +468,7 @@ export class ZombieSwarmManager {
 
     slot.active = true;
     slot.dead = false;
+    slot.isBiomePatrol = false;
     slot.archetype = arch;
     slot.archetypeKey = archetypeKey;
     slot.hp = arch.hp;
@@ -696,10 +698,10 @@ export class ZombieSwarmManager {
     }
   }
 
-  getActiveAliveCount() {
+  getActiveAliveCount(excludeBiomePatrols = false) {
     let n = 0;
     for (const z of this.pool) {
-      if (z.active && !z.dead) n++;
+      if (z.active && !z.dead && (!excludeBiomePatrols || !z.isBiomePatrol)) n++;
     }
     return n;
   }
@@ -804,7 +806,7 @@ export class ZombieSwarmManager {
             if (z) z.alerted = true;
             this.spawnTimer = 1.45;
           }
-        } else if (this.getActiveAliveCount() === 0) {
+        } else if (this.getActiveAliveCount(true) === 0) {
           // Current Zone Cleared! Unlock the security gate (or activate the Extraction Boat!)
           if (zone.gateIndex >= 0) {
             this.zonePhase = "advance";
@@ -829,6 +831,21 @@ export class ZombieSwarmManager {
           if (this.onMissionComplete) this.onMissionComplete();
         }
       }
+      // Cleanly recycle distant open-world biome patrol zombies (>48m away) so pool stays fresh for Harbor sectors!
+      for (const z of this.pool) {
+        if (z.active && !z.dead && z.isBiomePatrol) {
+          const dFar = Math.hypot(z.root.position.x - playerPos.x, z.root.position.z - playerPos.z);
+          if (dFar > 48.0) {
+            z.mixer.stopAllAction();
+            z.currentAnim = null;
+            z.active = false;
+            z.isBiomePatrol = false;
+            z.root.visible = false;
+            z.hpGroup.visible = false;
+          }
+        }
+      }
+
       // Open-World Biome Patrols when exploring Harborview Town, Blackwood Forest & Frostpeak Snowlands!
       if (playerPos.z < -13.0) {
         this.biomePatrolTimer -= dt;
@@ -852,7 +869,10 @@ export class ZombieSwarmManager {
                 ? Math.random() < 0.55 ? "runner" : "shambler"
                 : Math.random() < 0.35 ? "runner" : "shambler";
             const spawned = this.spawnOne(type, playerPos, { x: sx, z: sz });
-            if (spawned) spawned.alerted = true;
+            if (spawned) {
+              spawned.isBiomePatrol = true;
+              spawned.alerted = true;
+            }
           }
           this.biomePatrolTimer = 4.2;
         }
@@ -987,18 +1007,21 @@ export class ZombieSwarmManager {
         z.attackHitDone = false;
         z.lastAttackPhase = 0;
 
-        // Smart Multi-Sector Gate Funneling across ALL 4 bulkheads (x = -26, -11, +11, +28)!
+        // Smart Multi-Sector Gate Funneling ONLY inside the Harbor/Warehouse strip (z > -9.5)!
+        // In open-world Town/Forest/Snowlands (z <= -9.5), zombies chase directly with Boids + tangent obstacle detour!
         let goalX = playerPos.x;
         let goalZ = playerPos.z;
         const gateXs = [-26.0, -11.0, 11.0, 28.0];
         let funneled = false;
-        for (const gx of gateXs) {
-          if ((zx < gx - 0.35 && playerPos.x > gx + 0.35) || (zx > gx + 0.35 && playerPos.x < gx - 0.35)) {
-            if (Math.abs(zz) > 2.0 || Math.abs(playerPos.z) > 2.0) {
-              goalX = gx;
-              goalZ = THREE.MathUtils.clamp(playerPos.z, -1.6, 1.6);
-              funneled = true;
-              break;
+        if (zz > -9.5 && playerPos.z > -9.5) {
+          for (const gx of gateXs) {
+            if ((zx < gx - 0.35 && playerPos.x > gx + 0.35) || (zx > gx + 0.35 && playerPos.x < gx - 0.35)) {
+              if (Math.abs(zz) > 2.0 || Math.abs(playerPos.z) > 2.0) {
+                goalX = gx;
+                goalZ = THREE.MathUtils.clamp(playerPos.z, -1.6, 1.6);
+                funneled = true;
+                break;
+              }
             }
           }
         }
