@@ -325,34 +325,52 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   railyardFloor.receiveShadow = true;
   chunkRailyard.add(railyardFloor);
 
-  // Embedded twin rusted industrial steel rail tracks + timber ties crossing the outer railyard!
-  const tieGeom = new THREE.BoxGeometry(0.34, 0.04, 2.35);
-  for (let rx = -43.2; rx <= -26.8; rx += 1.05) {
+  // Embedded twin rusted industrial steel rail tracks + timber ties + steel Rail Buffer Stop!
+  const tieGeom = new THREE.BoxGeometry(0.32, 0.035, 2.25);
+  for (let rx = -42.4; rx <= -27.2; rx += 1.05) {
     const tie = new THREE.Mesh(tieGeom, woodMat);
     tie.position.set(rx, 0.012, -3.4);
     tie.receiveShadow = true;
     chunkRailyard.add(tie);
   }
-  const railGeom = new THREE.BoxGeometry(RAIL_W - 0.6, 0.07, 0.10);
-  for (const rz of [-4.2, -2.6]) {
+  const railGeom = new THREE.BoxGeometry(15.8, 0.065, 0.09);
+  for (const rz of [-4.15, -2.65]) {
     const rail = new THREE.Mesh(railGeom, rustMetalMat);
-    rail.position.set(-35.0, 0.04, rz);
+    rail.position.set(-34.8, 0.038, rz);
     rail.receiveShadow = true;
     chunkRailyard.add(rail);
   }
+  // Steel Rail Buffer Stop at West end of track so tracks end cleanly instead of clipping into the wall!
+  const bufferBar = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.22, 0.24, 2.2)), rustMetalMat);
+  bufferBar.position.set(-42.75, 0.62, -3.4);
+  bufferBar.castShadow = true;
+  chunkRailyard.add(bufferBar);
+  for (const rz of [-4.15, -2.65]) {
+    const strut = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.14, 0.72, 0.14)), rustMetalMat);
+    strut.position.set(-42.75, 0.36, rz);
+    strut.rotation.z = -0.25;
+    strut.castShadow = true;
+    chunkRailyard.add(strut);
+  }
 
-  // Low weathered perimeter concrete jersey barrier along West & North edges of Railyard
+  // Clean weathered concrete perimeter curbs with dark steel coping caps along West & North edges
   const yardBarrierW = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.55, 1.25, 19.0)), concreteMat);
   yardBarrierW.position.set(-44.0, 0.625, 0);
   yardBarrierW.castShadow = true;
   yardBarrierW.receiveShadow = true;
   chunkRailyard.add(yardBarrierW);
+  const yardCapW = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 19.1), rustMetalMat);
+  yardCapW.position.set(-44.0, 1.28, 0);
+  chunkRailyard.add(yardCapW);
 
   const yardBarrierN = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(RAIL_W, 1.25, 0.45)), concreteMat);
   yardBarrierN.position.set(-35.0, 0.625, -9.4);
   yardBarrierN.castShadow = true;
   yardBarrierN.receiveShadow = true;
   chunkRailyard.add(yardBarrierN);
+  const yardCapN = new THREE.Mesh(new THREE.BoxGeometry(RAIL_W, 0.08, 0.52), rustMetalMat);
+  yardCapN.position.set(-35.0, 1.28, -9.4);
+  chunkRailyard.add(yardCapN);
 
   const yardLampSpot = new THREE.SpotLight(0xffb45c, 58, 28, Math.PI * 0.48, 0.85, 1.3);
   yardLampSpot.position.set(-36.5, 5.2, -7.2);
@@ -1079,16 +1097,45 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     }
   }
 
-  // Sector 1 Outer Railyard Props: Shipping Container Roadblock, Yard Floodlight Pole & Crates!
+  // Rich 2K Corrugated PBR Shipping Container Materials (Maritime Slate-Blue & Weathered Oxide-Red!)
+  const containerBlueMat = pbr.createSet("corrugated", {
+    scannedName: "corrugated_scanned",
+    scannedRepeatX: 2.5,
+    scannedRepeatY: 1.5,
+    scannedMetalness: 0.35,
+    repeatX: 2.4,
+    repeatY: 1.4,
+    color: 0x7ea8c9,
+    normalScale: 1.35,
+    roughness: 0.72,
+    metalness: 0.38,
+    aoIntensity: 0.9,
+  });
+  const containerRedMat = pbr.createSet("corrugated", {
+    scannedName: "corrugated_scanned",
+    scannedRepeatX: 2.5,
+    scannedRepeatY: 1.5,
+    scannedMetalness: 0.35,
+    repeatX: 2.4,
+    repeatY: 1.4,
+    color: 0xc76b5a,
+    normalScale: 1.35,
+    roughness: 0.74,
+    metalness: 0.35,
+    aoIntensity: 0.9,
+  });
+
+  // Sector 1 Outer Railyard Props: Weathered Corrugated Shipping Container, Yard Floodlight Pole & Crates!
   if (loadedProps.shippingContainer) {
     const yCont = loadedProps.shippingContainer.clone(true);
     yCont.position.set(-34.8, 0, 5.8);
     yCont.rotation.y = -0.12;
     yCont.traverse((c) => {
       if (c.isMesh) {
+        ensureUV2(c.geometry);
         c.castShadow = true;
         c.receiveShadow = true;
-        pbr.registerModelMaterial(c.material);
+        c.material = c.material?.name?.includes("Frame") ? rustMetalMat : containerBlueMat;
       }
     });
     chunkRailyard.add(yCont);
@@ -1225,15 +1272,12 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     }
   }
 
-  // Scatter Blender floor rubble clusters around crates, columns, and puddles!
+  // Clean edge-placed rubble clusters tucked neatly beside columns/walls (keeps main floor lanes sharp & uncluttered!)
   if (loadedProps.debris) {
     const debrisPlacements = [
-      { x: -5.2, z: 2.6, s: 1.0, ry: 0.3 },
-      { x: -2.1, z: -4.5, s: 0.9, ry: 1.8 },
-      { x: 3.8, z: 2.8, s: 1.15, ry: -0.8 },
-      { x: 6.4, z: 2.1, s: 0.85, ry: 2.4 },
-      { x: 0.4, z: 3.2, s: 0.95, ry: 1.1 },
-      { x: 5.5, z: -5.2, s: 1.05, ry: -1.9 },
+      { x: -6.8, z: -7.4, s: 0.9, ry: 0.4 },
+      { x: 6.8, z: -6.8, s: 0.95, ry: -1.8 },
+      { x: 5.2, z: 5.6, s: 0.9, ry: 1.2 },
     ];
     for (const d of debrisPlacements) {
       const clone = loadedProps.debris.clone(true);
@@ -1245,7 +1289,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       clone.scale.setScalar(d.s);
       clone.position.set(d.x, 0, d.z);
       clone.rotation.y = d.ry;
-      scene.add(clone);
+      chunkWarehouse.add(clone);
     }
   }
 
@@ -1470,21 +1514,22 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     }
   }
 
-  // 9c. Sector 4 Container Yard Tactical Lanes: 3 Shipping Containers, Crates & 2 Explosive Barrels!
+  // 9c. Sector 4 Container Yard Tactical Lanes: 3 Weathered Corrugated Shipping Containers!
   if (loadedProps.shippingContainer) {
     for (const sc of [
-      { x: 14.5, z: -6.4, ry: 0.06 },
-      { x: 21.4, z: 5.5, ry: -0.08 },
-      { x: 23.0, z: -5.8, ry: 0.14 },
+      { x: 14.5, z: -6.4, ry: 0.06, mat: containerBlueMat },
+      { x: 21.4, z: 5.5, ry: -0.08, mat: containerRedMat },
+      { x: 23.0, z: -5.8, ry: 0.14, mat: containerBlueMat },
     ]) {
       const cont = loadedProps.shippingContainer.clone(true);
       cont.position.set(sc.x, 0, sc.z);
       cont.rotation.y = sc.ry;
       cont.traverse((c) => {
         if (c.isMesh) {
+          ensureUV2(c.geometry);
           c.castShadow = true;
           c.receiveShadow = true;
-          pbr.registerModelMaterial(c.material);
+          c.material = c.material?.name?.includes("Frame") ? rustMetalMat : sc.mat;
         }
       });
       chunkDocks.add(cont);
@@ -1841,16 +1886,48 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     statusLight.position.set(x - 0.7, 2.5, 0);
     group.add(statusLight);
 
-    // Side steel security guardrails for Pier Gate 3 so players must breach through the center gate!
+    // Crisp industrial steel doorway jambs + overhead lintel on indoor bulkhead gates (zero raw thin wall cuts!)
+    if (!hasSideRails && id < 2) {
+      for (const side of [-1, 1]) {
+        const jamb = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.46, H, 0.24)), rustMetalMat);
+        jamb.position.set(x, H / 2, side * (zSpan * 0.5 + 0.06));
+        jamb.castShadow = true;
+        jamb.receiveShadow = true;
+        group.add(jamb);
+      }
+      const lintel = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.52, 1.3, zSpan + 0.35)), shutterMat);
+      lintel.position.set(x, H - 0.65, 0);
+      lintel.castShadow = true;
+      group.add(lintel);
+      const threshStripe = new THREE.Mesh(new THREE.PlaneGeometry(zSpan, 0.30), westHazardMat);
+      threshStripe.rotation.x = -Math.PI / 2;
+      threshStripe.rotation.z = Math.PI / 2;
+      threshStripe.position.set(x, 0.011, 0);
+      decorGroup.add(threshStripe);
+    }
+
+    // Sleek open-sightline steel post-and-rail harbor fencing flanking Pier Gate 3 (clean industrial look!)
     if (hasSideRails) {
       for (const side of [-1, 1]) {
-        const railZ = side * (zSpan * 0.5 + 2.35);
-        const rail = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.24, 1.35, 4.7)), rustMetalMat);
-        rail.position.set(x, 0.675, railZ);
-        rail.castShadow = true;
-        rail.receiveShadow = true;
-        group.add(rail);
-        addCollider(x, railZ, 0.22, 2.35);
+        const zStart = side * (zSpan * 0.5);
+        const zEnd = side * (zSpan * 0.5 + 4.7);
+        const railCenterZ = (zStart + zEnd) * 0.5;
+        // 4 upright steel stanchion posts
+        for (let p = 0; p <= 3; p++) {
+          const pz = zStart + ((zEnd - zStart) * p) / 3;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.18, 0.11), rustMetalMat);
+          post.position.set(x, 0.59, pz);
+          post.castShadow = true;
+          group.add(post);
+        }
+        // Top & mid horizontal steel safety rails
+        for (const ry of [0.55, 1.08]) {
+          const hRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, 4.72), rustMetalMat);
+          hRail.position.set(x, ry, railCenterZ);
+          hRail.castShadow = true;
+          group.add(hRail);
+        }
+        addCollider(x, railCenterZ, 0.22, 2.35);
       }
     }
 

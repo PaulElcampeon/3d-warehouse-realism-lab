@@ -1033,7 +1033,7 @@ async function init() {
     m.visible = state.albedo;
     fxOverlayGroup.add(m);
     bloodDecals.push(m);
-    if (bloodDecals.length > 22) {
+    if (bloodDecals.length > 12) {
       const old = bloodDecals.shift();
       fxOverlayGroup.remove(old);
     }
