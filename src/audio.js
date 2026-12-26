@@ -185,6 +185,40 @@ class SoundEngine {
     noise.stop(now + 0.16);
   }
 
+  playShove(hitCount = 0) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Heavy rifle-butt swing whoosh
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(340, now);
+    bp.frequency.exponentialRampToValueAtTime(920, now + 0.11);
+    bp.Q.value = 1.2;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.24, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    noise.connect(bp).connect(ng).connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.16);
+
+    // Extra meaty kinetic impact thump when bashing infected!
+    if (hitCount > 0) {
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(140, now + 0.02);
+      osc.frequency.exponentialRampToValueAtTime(36, now + 0.18);
+      og.gain.setValueAtTime(0.48, now + 0.02);
+      og.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+      osc.connect(og).connect(ctx.destination);
+      osc.start(now + 0.015);
+      osc.stop(now + 0.21);
+    }
+  }
+
   playSplash() {
     const ctx = this.ensureContext();
     if (!ctx) return;

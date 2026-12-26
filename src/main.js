@@ -648,6 +648,14 @@ async function init() {
   const dodgeDir = new THREE.Vector3();
   let dodgeTimer = 0;
   let dodgeCooldown = 0;
+  let shoveTimer = 0;
+  let shoveCooldown = 0;
+  let timeSinceLastShot = 99;
+  let gpConnectedAnnounced = false;
+  let gpPrevDodge = false;
+  let gpPrevShove = false;
+  let gpPrevReload = false;
+  let gpPrevAuto = false;
 
   let muzzleTimer = 0;
   let rifleRecoil = 0;
@@ -1291,6 +1299,7 @@ async function init() {
     // Keep character cleanly positioned facing the exact direction they shot until mouse moves on canvas or a new target locks
     lastShotYaw = Math.atan2(forward.x, forward.z);
     holdingShotFacing = true;
+    timeSinceLastShot = 0;
     spawnGunSmoke(start);
 
     impactLight.position.copy(end).add(new THREE.Vector3(0, 0.15, 0));
@@ -1442,6 +1451,89 @@ async function init() {
     if (chk) chk.checked = state.autoShot;
   };
 
+  function performDodge() {
+    if (cameraMode === "orbit" || dodgeCooldown > 0 || playerDownedTimer > 0) return;
+    let dx = 0, dz = 0;
+    if (keys.has("w") || keys.has("arrowup")) dz -= 1;
+    if (keys.has("s") || keys.has("arrowdown")) dz += 1;
+    if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
+    if (keys.has("d") || keys.has("arrowright")) dx += 1;
+    if (dx === 0 && dz === 0) {
+      if (Math.hypot(opVel.x, opVel.z) > 0.35) {
+        dodgeDir.set(opVel.x, 0, opVel.z).normalize();
+      } else {
+        dodgeDir.set(0, 0, -1).applyQuaternion(operator.quaternion).normalize();
+      }
+    } else {
+      dodgeDir.set(dx, 0, dz).normalize();
+    }
+    dodgeTimer = 0.21;
+    dodgeCooldown = 0.85;
+    sound.playDodge();
+    domStatusPill.className = "status-dodge";
+    domStatusPill.textContent = "DODGING";
+  }
+
+  function performMeleeShove() {
+    if (cameraMode === "orbit" || shoveCooldown > 0 || playerDownedTimer > 0) return;
+    shoveTimer = 0.24;
+    shoveCooldown = 0.92;
+    timeSinceLastShot = 0;
+
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(operator.quaternion).normalize();
+    const pushDir = new THREE.Vector3();
+    let hitCount = 0;
+
+    for (const z of swarm.pool) {
+      if (!z.active || z.dead) continue;
+      const dx = z.root.position.x - operator.position.x;
+      const dz = z.root.position.z - operator.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 2.85) continue;
+      const nx = d > 1e-4 ? dx / d : fwd.x;
+      const nz = d > 1e-4 ? dz / d : fwd.z;
+      const dot = nx * fwd.x + nz * fwd.z;
+      // 115° wide forward rifle-butt sweep (dot > 0.38) OR 1.45m close-quarters 360° panic shove!
+      if (dot >= 0.38 || d <= 1.45) {
+        pushDir.set(nx, 0, nz);
+        const { killed } = swarm.damageZombie(z, pushDir, 1);
+        z.knockVel.copy(pushDir).multiplyScalar(8.4 * z.archetype.knockResist);
+        z.hitTimer = Math.max(z.hitTimer, 0.58 * z.archetype.knockResist);
+        hitCount++;
+        if (killed) {
+          comboCount++;
+          comboTimer = 4.2;
+        }
+        spawnImpactBurst(new THREE.Vector3(z.root.position.x, 1.15, z.root.position.z), true, pushDir);
+        spawnDamagePopup(
+          new THREE.Vector3(z.root.position.x, 1.85, z.root.position.z),
+          killed ? "SMASH!" : "SHOVE!",
+          "crit"
+        );
+      }
+    }
+
+    // Crisp kinetic shove shockwave ring in front of the operator (inside fxOverlayGroup -> zero GTAO!)
+    const sMat = new THREE.MeshBasicMaterial({
+      color: hitCount > 0 ? 0x38bdf8 : 0x94a3b8,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const sRing = new THREE.Mesh(explosionRingGeom, sMat);
+    sRing.position.set(operator.position.x + fwd.x * 0.9, 0.12, operator.position.z + fwd.z * 0.9);
+    sRing.scale.setScalar(0.6);
+    fxOverlayGroup.add(sRing);
+    explosionRings.push({ mesh: sRing, age: 0, life: 0.24 });
+
+    sound.playShove(hitCount);
+    domStatusPill.className = "status-dodge";
+    domStatusPill.textContent = hitCount > 0 ? `BASH ×${hitCount}!` : "SHOVE";
+    updatePlayerHUD();
+  }
+
   window.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
     keys.add(k);
@@ -1455,25 +1547,11 @@ async function init() {
       showVocab("autoShot");
     } else if (k === "r") {
       startReload();
+    } else if (k === "e" || k === "v") {
+      performMeleeShove();
     } else if (k === " ") {
       e.preventDefault();
-      if (cameraMode !== "orbit" && dodgeCooldown <= 0 && playerDownedTimer <= 0) {
-        let dx = 0, dz = 0;
-        if (keys.has("w") || keys.has("arrowup")) dz -= 1;
-        if (keys.has("s") || keys.has("arrowdown")) dz += 1;
-        if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
-        if (keys.has("d") || keys.has("arrowright")) dx += 1;
-        if (dx === 0 && dz === 0) {
-          dodgeDir.set(0, 0, -1).applyQuaternion(operator.quaternion).normalize();
-        } else {
-          dodgeDir.set(dx, 0, dz).normalize();
-        }
-        dodgeTimer = 0.21;
-        dodgeCooldown = 0.85;
-        sound.playDodge();
-        domStatusPill.className = "status-dodge";
-        domStatusPill.textContent = "DODGING";
-      }
+      performDodge();
     } else if (k === "c") {
       const nextIdx = (CAM_ORDER.indexOf(cameraMode) + 1) % CAM_ORDER.length;
       setCameraMode(CAM_ORDER[nextIdx]);
@@ -1518,8 +1596,11 @@ async function init() {
     }
   });
 
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.button === 0 && cameraMode !== "orbit") {
+    if (cameraMode === "orbit") return;
+    if (e.button === 0) {
       isPointerDown = true;
       lastCanvasMouseX = e.clientX;
       lastCanvasMouseY = e.clientY;
@@ -1531,6 +1612,20 @@ async function init() {
       timeSinceMouseMove = 0;
       holdingShotFacing = false;
       snapAimNextShot = true;
+    } else if (e.button === 2) {
+      e.preventDefault();
+      // Right-click turns cleanly toward cursor if moved, then performs Tactical Rifle-Butt Melee Shove!
+      lastCanvasMouseX = e.clientX;
+      lastCanvasMouseY = e.clientY;
+      mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouseNDC, camera);
+      if (raycaster.ray.intersectPlane(groundPlane, aimPoint)) {
+        operator.rotation.y = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
+        lastShotYaw = operator.rotation.y;
+        holdingShotFacing = true;
+      }
+      performMeleeShove();
     }
   });
   window.addEventListener("pointerup", () => {
@@ -1979,18 +2074,75 @@ async function init() {
       }
     }
 
-    // 1. Silky Momentum Movement + Dodge + Knockback
+    // 1. Silky Momentum Movement + Dodge + Shove + Native Twin-Stick Gamepad Support!
     dodgeCooldown = Math.max(0, dodgeCooldown - dt);
+    shoveCooldown = Math.max(0, shoveCooldown - dt);
+    timeSinceLastShot += dt;
+    if (shoveTimer > 0) {
+      shoveTimer = Math.max(0, shoveTimer - dt);
+      if (shoveTimer <= 0 && dodgeTimer <= 0 && playerHP > 35) {
+        domStatusPill.className = "status-ok";
+        domStatusPill.textContent = "COMBAT READY";
+      }
+    }
+
     let mx = 0, mz = 0;
+    let gpSprint = false;
+    let gpFire = false;
+    let gpRightAimX = 0, gpRightAimZ = 0;
+    let gpRightStickActive = false;
+
     if (playerDownedTimer <= 0) {
       if (keys.has("w") || keys.has("arrowup")) mz -= 1;
       if (keys.has("s") || keys.has("arrowdown")) mz += 1;
       if (keys.has("a") || keys.has("arrowleft")) mx -= 1;
       if (keys.has("d") || keys.has("arrowright")) mx += 1;
+
+      // Native Browser Gamepad API (Twin-Stick: L-Stick Move, R-Stick Aim, RT Fire, A/B Dodge, RB Shove, X Reload, Y Auto-Shot)
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = pads && (pads[0] || pads[1] || pads[2] || pads[3]);
+      if (pad && pad.connected) {
+        if (!gpConnectedAnnounced) {
+          gpConnectedAnnounced = true;
+          showBanner("TWIN-STICK GAMEPAD CONNECTED", 1.8, true);
+        }
+        const dead = 0.18;
+        const lx = Math.abs(pad.axes[0] || 0) > dead ? pad.axes[0] : 0;
+        const ly = Math.abs(pad.axes[1] || 0) > dead ? pad.axes[1] : 0;
+        if (lx !== 0 || ly !== 0) {
+          mx += lx;
+          mz += ly;
+        }
+        const rx = Math.abs(pad.axes[2] || 0) > dead ? pad.axes[2] : 0;
+        const ry = Math.abs(pad.axes[3] || 0) > dead ? pad.axes[3] : 0;
+        if (Math.hypot(rx, ry) > dead) {
+          gpRightAimX = rx;
+          gpRightAimZ = ry;
+          gpRightStickActive = true;
+          holdingShotFacing = false;
+        }
+        gpFire = Boolean(pad.buttons[7]?.pressed || (pad.buttons[7]?.value || 0) > 0.25);
+        gpSprint = Boolean(pad.buttons[4]?.pressed || pad.buttons[6]?.pressed);
+        const btnDodge = Boolean(pad.buttons[0]?.pressed || pad.buttons[1]?.pressed);
+        const btnShove = Boolean(pad.buttons[5]?.pressed || pad.buttons[11]?.pressed);
+        const btnReload = Boolean(pad.buttons[2]?.pressed);
+        const btnAuto = Boolean(pad.buttons[3]?.pressed);
+        if (btnDodge && !gpPrevDodge) performDodge();
+        if (btnShove && !gpPrevShove) performMeleeShove();
+        if (btnReload && !gpPrevReload) startReload();
+        if (btnAuto && !gpPrevAuto) {
+          state.autoShot = !state.autoShot;
+          syncAutoShotUI();
+        }
+        gpPrevDodge = btnDodge;
+        gpPrevShove = btnShove;
+        gpPrevReload = btnReload;
+        gpPrevAuto = btnAuto;
+      }
     }
 
-    const hasInput = mx !== 0 || mz !== 0;
-    const sprinting = hasInput && keys.has("shift");
+    const hasInput = Math.hypot(mx, mz) > 0.05;
+    const sprinting = hasInput && (keys.has("shift") || gpSprint);
 
     if (dodgeTimer > 0) {
       dodgeTimer -= dt;
@@ -2161,17 +2313,38 @@ async function init() {
       }
 
       let targetYaw = operator.rotation.y;
-      if (
-        state.autoShot &&
-        state.zombieAI &&
-        (!hasMouseMoved || timeSinceMouseMove > 1.1) &&
-        nearestVisible
-      ) {
+      const mouseActivelyAiming = (hasMouseMoved && timeSinceMouseMove < 2.8) || isPointerDown;
+
+      if (gpRightStickActive) {
+        // Direct 360° Twin-Stick Gamepad Aiming!
+        targetYaw = Math.atan2(gpRightAimX, gpRightAimZ);
+        aimPoint.set(
+          operator.position.x + Math.sin(targetYaw) * 5.5,
+          0,
+          operator.position.z + Math.cos(targetYaw) * 5.5
+        );
+      } else if (state.autoShot && state.zombieAI && !mouseActivelyAiming && nearestVisible) {
+        // Keyboard-only / One-handed mode: silky sticky-lock Auto-Aim onto on-screen threats!
         usingAutoAim = true;
         aimPoint.copy(nearestVisible);
         targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
+      } else if (
+        !mouseActivelyAiming &&
+        !nearestVisible &&
+        hasInput &&
+        speedMag > 0.45 &&
+        timeSinceLastShot > 1.2
+      ) {
+        // Smart Movement-Facing Out of Combat: smoothly face forward into your walking/sprinting direction in empty corridors!
+        targetYaw = Math.atan2(opVel.x, opVel.z);
+        lastShotYaw = targetYaw;
+        aimPoint.set(
+          operator.position.x + Math.sin(targetYaw) * 5.0,
+          0,
+          operator.position.z + Math.cos(targetYaw) * 5.0
+        );
       } else if (holdingShotFacing && !isPointerDown) {
-        // Leave the character cleanly positioned in the exact direction they just shot!
+        // Stay cleanly positioned facing the exact direction you just shot!
         targetYaw = lastShotYaw;
         aimPoint.set(
           operator.position.x + Math.sin(lastShotYaw) * 5.0,
@@ -2179,6 +2352,7 @@ async function init() {
           operator.position.z + Math.cos(lastShotYaw) * 5.0
         );
       } else if (hasMouseMoved) {
+        // Pure Twin-Stick Mouse Control: mouse stays 100% in charge whenever you're aiming manually!
         raycaster.setFromCamera(mouseNDC, camera);
         raycaster.ray.intersectPlane(groundPlane, aimPoint);
         targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
@@ -2199,20 +2373,21 @@ async function init() {
       }
     }
 
-    // Rifle sway (step-bob synced!) + crisp recoil + tactical reload tilt + dodge tuck + damage flinch
+    // Rifle sway (step-bob synced!) + crisp recoil + tactical melee shove sweep + reload tilt + dodge tuck + damage flinch
     rifleRecoil = Math.max(0, rifleRecoil - dt * 1.15);
     const reloadCurve = reloadTimer > 0 ? Math.sin((1.0 - reloadTimer / RELOAD_DURATION) * Math.PI) : 0;
+    const shoveCurve = shoveTimer > 0 ? Math.sin((1.0 - shoveTimer / 0.24) * Math.PI) : 0;
     const stepBobY = Math.sin(elapsed * (speedMag > 4.0 ? 13 : speedMag > 0.5 ? 8.5 : 2.4)) * (speedMag > 0.5 ? 0.018 : 0.006);
     const stepBobX = Math.cos(elapsed * (speedMag > 4.0 ? 6.5 : 4.25)) * (speedMag > 0.5 ? 0.014 : 0.0);
     rifle.position.set(
-      rifleBasePos.x + stepBobX + 0.08 * playerFlinchSide * flinchAmt + 0.07 * dodgeCurve - 0.05 * reloadCurve,
-      rifleBasePos.y + stepBobY - 0.09 * flinchAmt - 0.42 * downedAmt - 0.26 * dodgeCurve - 0.14 * reloadCurve,
-      rifleBasePos.z - rifleRecoil - 0.14 * flinchAmt - 0.12 * dodgeCurve - 0.04 * reloadCurve
+      rifleBasePos.x + stepBobX + 0.08 * playerFlinchSide * flinchAmt + 0.07 * dodgeCurve - 0.05 * reloadCurve - 0.14 * shoveCurve,
+      rifleBasePos.y + stepBobY - 0.09 * flinchAmt - 0.42 * downedAmt - 0.26 * dodgeCurve - 0.14 * reloadCurve + 0.04 * shoveCurve,
+      rifleBasePos.z - rifleRecoil - 0.14 * flinchAmt - 0.12 * dodgeCurve - 0.04 * reloadCurve + 0.28 * shoveCurve
     );
     rifle.rotation.set(
-      -rifleRecoil * 1.35 - 0.42 * flinchAmt + 0.55 * downedAmt + 0.28 * dodgeCurve + 0.36 * reloadCurve,
-      0.28 * playerFlinchSide * flinchAmt - 0.35 * dodgeCurve - 0.42 * reloadCurve,
-      0.24 * playerFlinchSide * flinchAmt - smoothStrafeLean * 0.65 + 0.35 * reloadCurve
+      -rifleRecoil * 1.35 - 0.42 * flinchAmt + 0.55 * downedAmt + 0.28 * dodgeCurve + 0.36 * reloadCurve - 0.18 * shoveCurve,
+      0.28 * playerFlinchSide * flinchAmt - 0.35 * dodgeCurve - 0.42 * reloadCurve + 1.05 * shoveCurve,
+      0.24 * playerFlinchSide * flinchAmt - smoothStrafeLean * 0.65 + 0.35 * reloadCurve + 0.35 * shoveCurve
     );
 
     // Two-Handed 2-Bone Arm IK
@@ -2246,8 +2421,8 @@ async function init() {
       reloadTimer > 0 ? 0xfbbf24 : rayInfo.hitBarrel ? 0xff7722 : rayInfo.hitZombie ? 0xff3333 : 0x38bdf8
     );
 
-    // Unified Manual Hold-Fire & Smart Auto-Shot AFTER rifle & IK matrices are up-to-date (zero 1-frame tracer lag!)
-    const wantManualFire = isPointerDown && cameraMode !== "orbit";
+    // Unified Manual Hold-Fire (Mouse / Gamepad RT) & Smart Auto-Shot AFTER rifle & IK matrices are up-to-date!
+    const wantManualFire = (isPointerDown || gpFire) && cameraMode !== "orbit";
     const wantAutoFire =
       state.autoShot &&
       state.zombieAI &&
