@@ -306,7 +306,7 @@
         <div class="grid-3">
           <div class="card">
             <h4>Top-Down 3D (Default)</h4>
-            <p>Steep ~76° bird's-eye tactical perspective with automatic mid-room pipe cutaway, cursor look-ahead, and scroll zoom (<code>8.5m – 28m</code>).</p>
+            <p>Steep ~76° bird's-eye tactical perspective with automatic mid-room pipe cutaway, cursor look-ahead, and wide scroll zoom (default <code>21.5m</code>, range <code>8.5m – 32m</code>).</p>
           </div>
           <div class="card">
             <h4>Isometric 3/4</h4>
@@ -327,9 +327,10 @@
             <tr><td><kbd>Shift</kbd></td><td>Sprint</td><td>Cross-fades Mixamo Soldier from <code>Walk</code> to <code>Run</code> (<code>5.2 m/s</code>).</td></tr>
             <tr><td><kbd>Space</kbd></td><td>Tactical Dodge</td><td>Quick burst evade (<code>9.6 m/s</code>, <code>0.21s</code> i-frames, <code>0.85s</code> cooldown) to escape zombie claw lunges.</td></tr>
             <tr><td><kbd>Mouse</kbd> + <kbd>Hold Click</kbd></td><td>Aim &amp; Fire</td><td>Sweeps dynamic flashlight + stopping laser; tap or hold to fire (<code>165ms</code> carbine cadence) with shell casings &amp; hitmarkers.</td></tr>
+            <tr><td><kbd>Q</kbd> / <code>Auto-Shot</code></td><td>Toggle Auto-Shot</td><td>Enabled by default: automatically fires on unobstructed line-of-sight zombie targets (never through solid walls or in Orbit Inspect), yielding immediately to manual mouse aim.</td></tr>
             <tr><td><kbd>F</kbd></td><td>Toggle Flashlight</td><td>Switches weapon SpotLight, Fresnel volumetric cone, and red laser sight.</td></tr>
             <tr><td><kbd>C</kbd></td><td>Cycle Camera</td><td>Cycles <code>Top-Down 3D</code> → <code>Isometric 3/4</code> → <code>Orbit Inspect</code> (or click HUD camera pills).</td></tr>
-            <tr><td><kbd>Scroll</kbd> / <kbd>-</kbd><kbd>+</kbd></td><td>Camera Zoom</td><td>Zooms smoothly from close tactical (<code>8.5m</code>) out to full-warehouse overview (<code>28.0m</code>).</td></tr>
+            <tr><td><kbd>Scroll</kbd> / <kbd>-</kbd><kbd>+</kbd></td><td>Camera Zoom</td><td>Zooms smoothly from close tactical (<code>8.5m</code>) out to wide warehouse + harbor docks overview (<code>32.0m</code>, default <code>21.5m</code>).</td></tr>
           </tbody>
         </table>
       </section>
@@ -450,7 +451,7 @@
           <div class="stat"><div class="val">0 Errors</div><div class="lbl">Console / WebGL &amp; 50/50 HTTP 200</div></div>
         </div>
 
-        <h3>7 Bugs Caught &amp; Fixed During Stress Testing</h3>
+        <h3>10 Bugs Caught &amp; Fixed During Stress Testing &amp; Visual QA</h3>
         <table>
           <thead>
             <tr><th>#</th><th>Issue Discovered</th><th>Root Cause &amp; Verified Fix</th><th>Status</th></tr>
@@ -460,9 +461,12 @@
             <tr><td>2</td><td>Instant re-down loop when surrounded at 0 HP</td><td>Added <code>2.4m</code> downed standoff ring, <code>2.2s</code> post-recovery invulnerability (<code>SHIELDED</code>), and radial shockwave scatter (<code>scatterAwayFrom()</code>).</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>3</td><td>Dense 16-zombie overlap &amp; crate/barrel clipping</td><td>Added a 2-iteration hard positional pairwise separation + collider relaxation pass at the end of <code>swarm.update()</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>4</td><td><code>Orbit Inspect</code> occluded by foreground support column</td><td>Added 4-candidate ray-vs-collider line-of-sight check when entering Orbit Inspect so columns never block framing.</td><td><span class="bug-fixed">FIXED</span></td></tr>
-            <tr><td>5</td><td>Floor blood decals persisted after <code>Reset Wave 1</code></td><td>Added <code>clearBloodDecals()</code> (disposing decal materials) wired into Wave 1 reset.</td><td><span class="bug-fixed">FIXED</span></td></tr>
-            <tr><td>6</td><td>Blood decals stayed red in <code>Clay / Greybox</code> mode</td><td>Tied blood decal visibility to <code>state.albedo</code> so Clay mode stays pure neutral grey.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>5</td><td>Floor blood decals persisted after <code>Reset Wave 1</code></td><td>Added <code>clearBloodDecals()</code> wired into Wave 1 reset.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>6</td><td>Blood decals stayed red in <code>Clay / Greybox</code> mode &amp; glared white under doorway lights</td><td>Tied visibility to <code>state.albedo</code> and switched to a shared <code>bloodDecalMat</code> (<code>roughness: 0.48</code>, <code>envMapIntensity: 0.25</code>) so splatters stay rich crimson at all camera angles.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>7</td><td><code>BufferGeometry.computeBoundingSphere(): radius is NaN</code></td><td>IEEE-754 float rounding made <code>1.0 - (1.0 - 0.18)/0.82 = -2.22e-16</code>; <code>Math.pow(-eps, 1.8)</code> produced <code>NaN</code> in flinch recoil. Guarded with <code>Math.max(0, ...)</code> + <code>Number.isFinite</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>8</td><td>Black AO squares on muzzle smoke &amp; dark triangles across puddles</td><td><code>GTAOPass</code> uses <code>scene.overrideMaterial</code> in its depth/normal pre-pass, drawing transparent quads/sprites as opaque black AO geometry. Grouped transparent FX into <code>fxOverlayGroup</code> + <code>warehouse.noAOMeshes</code> and hid them during <code>gtaoPass.render</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>9</td><td>1-frame misaligned tracers, hard-edged muzzle flash, &amp; rapid-fire micro-stutter</td><td>Moved manual &amp; Auto-Shot firing to run immediately after <code>solveTwoBoneIK</code> + <code>operator.updateMatrixWorld(true)</code>, replaced flat flash quads with a soft radial starburst <code>CanvasTexture</code>, and limited hitstop to kills only.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>10</td><td>Auto-Shot locked onto indoor zombies through solid East warehouse wall</td><td>Enforced strict collider-ray obstruction rejection in idle target picking so Auto-Shot only acquires clear line-of-sight targets (and mounted dual-sided glowing <code>EXIT</code> signage on both interior &amp; exterior doorway faces).</td><td><span class="bug-fixed">FIXED</span></td></tr>
           </tbody>
         </table>
       </section>

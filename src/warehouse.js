@@ -288,18 +288,39 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   doorLintel.castShadow = true;
   doorHeaderGroup.add(doorLintel);
 
-  // Yellow/black clearance bar right under the rolled-up shutter
+  // Crisp illuminated green "EXIT" industrial sign on BOTH interior and exterior faces of loading bay!
+  const exitCanvas = document.createElement("canvas");
+  exitCanvas.width = 256;
+  exitCanvas.height = 96;
+  const ectx = exitCanvas.getContext("2d");
+  ectx.fillStyle = "#062e1c";
+  ectx.fillRect(0, 0, 256, 96);
+  ectx.strokeStyle = "#34d399";
+  ectx.lineWidth = 6;
+  ectx.strokeRect(6, 6, 244, 84);
+  ectx.fillStyle = "#6ee7b7";
+  ectx.font = "bold 46px -apple-system, BlinkMacSystemFont, sans-serif";
+  ectx.textAlign = "center";
+  ectx.textBaseline = "middle";
+  ectx.fillText("EXIT", 128, 50);
+  const exitTex = new THREE.CanvasTexture(exitCanvas);
+  exitTex.colorSpace = THREE.SRGBColorSpace;
+
   const exitSignMat = new THREE.MeshStandardMaterial({
-    color: 0x10b981,
+    map: exitTex,
     emissive: new THREE.Color(0x10e890),
-    emissiveIntensity: 3.2,
+    emissiveMap: exitTex,
+    emissiveIntensity: 2.6,
     roughness: 0.25,
   });
-  const exitSignMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 0.92), exitSignMat);
-  exitSignMesh.position.set(W / 2 - 0.28, 3.85, 0);
+  const exitSignCaseMat = new THREE.MeshStandardMaterial({ color: 0x181c20, roughness: 0.5, metalness: 0.7 });
+  const exitSignMats = [exitSignMat, exitSignMat, exitSignCaseMat, exitSignCaseMat, exitSignCaseMat, exitSignCaseMat];
+
+  const exitSignMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 1.05), exitSignMats);
+  exitSignMesh.position.set(W / 2 - 0.35, 3.88, 0);
   doorHeaderGroup.add(exitSignMesh);
-  const exitSignOuter = exitSignMesh.clone();
-  exitSignOuter.position.set(W / 2 + 0.28, 3.85, 0);
+  const exitSignOuter = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 1.05), exitSignMats);
+  exitSignOuter.position.set(W / 2 + 0.35, 3.88, 0);
   doorHeaderGroup.add(exitSignOuter);
   scene.add(doorHeaderGroup);
 
@@ -643,7 +664,8 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
           vec2 rd = vec2(d.x * c - d.y * s, d.x * s + d.y * c);
           vec2 uv = rd / uPuddles[i].zw + 0.5;
           if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-            m = max(m, texture2D(tMask, uv).r);
+            float borderFade = smoothstep(0.50, 0.34, length(uv - 0.5));
+            m = max(m, texture2D(tMask, uv).r * borderFade);
           }
         }
         return m;
@@ -777,6 +799,8 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   const footprintGeom = new THREE.CircleGeometry(0.14, 14);
   footprintGeom.scale(0.65, 1.35, 1);
   footprintGeom.rotateX(-Math.PI / 2);
+  const footprintsGroup = new THREE.Group();
+  scene.add(footprintsGroup);
   const footprints = [];
   const MAX_FOOTPRINTS = 24;
   let footprintsAlbedoOn = true;
@@ -784,7 +808,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   function spawnFootprint(x, z, yaw, sideOffset = 0.11) {
     if (footprints.length >= MAX_FOOTPRINTS) {
       const old = footprints.shift();
-      scene.remove(old.mesh);
+      footprintsGroup.remove(old.mesh);
       old.mesh.material.dispose();
     }
     const mat = new THREE.MeshStandardMaterial({
@@ -801,7 +825,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     m.position.set(x + rx, 0.004, z + rz);
     m.rotation.y = yaw;
     m.visible = footprintsAlbedoOn;
-    scene.add(m);
+    footprintsGroup.add(m);
     footprints.push({ mesh: m, age: 0, life: 5.5 });
   }
 
@@ -1507,7 +1531,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       const fp = footprints[i];
       fp.age += dt;
       if (fp.age >= fp.life) {
-        scene.remove(fp.mesh);
+        footprintsGroup.remove(fp.mesh);
         fp.mesh.material.dispose();
         footprints.splice(i, 1);
       } else {
@@ -1586,6 +1610,18 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     clampPlayablePosition,
     colliders,
     puddles,
+    // Transparent FX & flat water layers excluded from GTAOPass depth pre-pass (zero black AO quad artifacts!)
+    noAOMeshes: [
+      planarReflector,
+      puddleGroup,
+      wetnessGroup,
+      dripGroup,
+      mistGroup,
+      decorGroup,
+      footprintsGroup,
+      dustPoints,
+      ...overheadShafts,
+    ],
     spawnRipple,
     spawnFootprint,
     setAlbedoDecorVisible(v) {

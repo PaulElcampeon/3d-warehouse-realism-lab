@@ -129,20 +129,20 @@ let envMap = buildWarehouseEnvMap(renderer);
 scene.environment = envMap;
 scene.environmentIntensity = 0.55;
 
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 120);
-camera.position.set(-1.5, 16.8, 4.4);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 140);
+camera.position.set(-1.5, 21.5, 5.2);
 
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
 orbit.dampingFactor = 0.07;
 orbit.maxPolarAngle = Math.PI / 2 - 0.06;
 orbit.minDistance = 2.0;
-orbit.maxDistance = 36;
+orbit.maxDistance = 40;
 orbit.target.set(0.0, 0.9, -0.2);
 orbit.enabled = false;
 
 let cameraMode = "topdown";
-let topDownZoom = 16.8;
+let topDownZoom = 21.5;
 
 // Post-processing Pipeline
 const composer = new EffectComposer(renderer);
@@ -250,6 +250,7 @@ const state = {
   tonemapping: true,
   bloom: true,
   filmGrade: true,
+  autoShot: true,
   zombieAI: true,
   normalScale: 1.2,
   exposure: 1.05,
@@ -548,7 +549,7 @@ async function init() {
     const sp = new THREE.Sprite(smMat);
     sp.position.copy(pos);
     sp.scale.setScalar(0.24);
-    scene.add(sp);
+    fxOverlayGroup.add(sp);
     gunSmokes.push({
       sprite: sp,
       vel: new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.65 + Math.random() * 0.35, (Math.random() - 0.5) * 0.25),
@@ -557,18 +558,32 @@ async function init() {
     });
   }
 
-  // 3D Muzzle Flash Star + Lights
+  // Soft Organic Radial Star-Burst Muzzle Flash Texture (no sharp geometric rectangles!)
+  const mfCanvas = document.createElement("canvas");
+  mfCanvas.width = 128;
+  mfCanvas.height = 128;
+  const mfCtx = mfCanvas.getContext("2d");
+  const mfGrad = mfCtx.createRadialGradient(64, 64, 2, 64, 64, 60);
+  mfGrad.addColorStop(0.0, "rgba(255, 252, 230, 1.0)");
+  mfGrad.addColorStop(0.28, "rgba(255, 205, 105, 0.85)");
+  mfGrad.addColorStop(0.65, "rgba(255, 130, 40, 0.25)");
+  mfGrad.addColorStop(1.0, "rgba(255, 90, 20, 0.0)");
+  mfCtx.fillStyle = mfGrad;
+  mfCtx.fillRect(0, 0, 128, 128);
+  const mfTex = new THREE.CanvasTexture(mfCanvas);
+
   const flashStarGroup = new THREE.Group();
   const flashStarMat = new THREE.MeshBasicMaterial({
-    color: 0xffd27a,
+    map: mfTex,
+    color: 0xffdf96,
     transparent: true,
-    opacity: 0.96,
+    opacity: 0.95,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   for (let i = 0; i < 3; i++) {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), flashStarMat);
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.22), flashStarMat);
     p.rotation.z = (i * Math.PI) / 3;
     flashStarGroup.add(p);
   }
@@ -703,6 +718,34 @@ async function init() {
     updatePlayerHUD();
   }
 
+  // Exclude all transparent FX, volumetric shafts, mist, smoke & floor decals from GTAOPass depth pre-pass!
+  // (Prevents GTAO overrideMaterial from drawing transparent quads/sprites as solid black AO squares!)
+  const fxOverlayGroup = new THREE.Group();
+  scene.add(fxOverlayGroup);
+
+  const noAOHideList = [
+    ...warehouse.noAOMeshes,
+    fxOverlayGroup,
+    flashBeam,
+    flashStarGroup,
+    reticleGroup,
+    laserLine,
+    laserDot,
+  ];
+  const origGtaoRender = gtaoPass.render.bind(gtaoPass);
+  gtaoPass.render = (rend, writeBuffer, readBuffer, deltaTime, maskActive) => {
+    for (let i = 0; i < noAOHideList.length; i++) {
+      const obj = noAOHideList[i];
+      obj._prevGtaoVis = obj.visible;
+      obj.visible = false;
+    }
+    origGtaoRender(rend, writeBuffer, readBuffer, deltaTime, maskActive);
+    for (let i = 0; i < noAOHideList.length; i++) {
+      const obj = noAOHideList[i];
+      obj.visible = obj._prevGtaoVis;
+    }
+  };
+
   // ─── 3. Initialize Pre-Allocated 16-Zombie Pooled Swarm Engine ─────────────
   swarm = new ZombieSwarmManager({
     scene,
@@ -780,43 +823,42 @@ async function init() {
   const bloodDecalTex = createBloodDecalTexture();
   const bloodDecalGeom = new THREE.PlaneGeometry(1.15, 1.15);
   bloodDecalGeom.rotateX(-Math.PI / 2);
+  const bloodDecalMat = new THREE.MeshStandardMaterial({
+    map: bloodDecalTex,
+    roughness: 0.48,
+    metalness: 0.0,
+    envMapIntensity: 0.25,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+  });
   const bloodDecals = [];
 
   function clearBloodDecals() {
     while (bloodDecals.length > 0) {
       const m = bloodDecals.shift();
-      scene.remove(m);
-      m.material.dispose();
+      fxOverlayGroup.remove(m);
     }
   }
 
   function spawnBloodDecal(x, z, scale = 1.0) {
-    const mat = new THREE.MeshStandardMaterial({
-      map: bloodDecalTex,
-      roughness: 0.16,
-      metalness: 0.05,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    });
-    const m = new THREE.Mesh(bloodDecalGeom, mat);
+    const m = new THREE.Mesh(bloodDecalGeom, bloodDecalMat);
     m.position.set(x, 0.015, z);
     m.rotation.y = Math.random() * Math.PI * 2;
     m.scale.setScalar(scale * (0.75 + Math.random() * 0.45));
     m.visible = state.albedo;
-    scene.add(m);
+    fxOverlayGroup.add(m);
     bloodDecals.push(m);
     if (bloodDecals.length > 22) {
       const old = bloodDecals.shift();
-      scene.remove(old);
-      old.material.dispose();
+      fxOverlayGroup.remove(old);
     }
   }
 
   function spawnShellCasing() {
     if (shellCasings.length >= MAX_SHELLS) {
       const old = shellCasings.shift();
-      scene.remove(old.mesh);
+      fxOverlayGroup.remove(old.mesh);
     }
     const pos = new THREE.Vector3();
     ejectAnchor.getWorldPosition(pos);
@@ -824,7 +866,7 @@ async function init() {
     const mesh = new THREE.Mesh(shellGeom, shellMat);
     mesh.position.copy(pos);
     mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-    scene.add(mesh);
+    fxOverlayGroup.add(mesh);
 
     const vel = rightDir
       .multiplyScalar(1.8 + Math.random() * 1.1)
@@ -844,7 +886,7 @@ async function init() {
     for (let i = 0; i < count; i++) {
       if (impactParticles.length >= MAX_PARTICLES) {
         const old = impactParticles.shift();
-        scene.remove(old.mesh);
+        fxOverlayGroup.remove(old.mesh);
         old.mesh.material.dispose();
       }
       const mat = new THREE.MeshBasicMaterial({
@@ -863,7 +905,7 @@ async function init() {
         Math.sin(angle) * speed * (dirHint ? 0.55 : 1.0)
       );
       if (dirHint) vel.addScaledVector(dirHint, speed * 0.95);
-      scene.add(m);
+      fxOverlayGroup.add(m);
       impactParticles.push({ mesh: m, vel, age: 0, life: 0.34 + Math.random() * 0.28 });
     }
   }
@@ -970,7 +1012,7 @@ async function init() {
         hitZombie.root.position.z + forward.z * 0.55,
         killed ? 1.35 : 0.85
       );
-      hitstopTimer = killed ? 0.036 : 0.020;
+      if (killed) hitstopTimer = 0.028; // Only micro-hitstop on kills so rapid auto-fire stays silky smooth!
 
       domHitmarker.style.left = `${lastMouseScreenX}px`;
       domHitmarker.style.top = `${lastMouseScreenY}px`;
@@ -997,8 +1039,8 @@ async function init() {
     const tracer = new THREE.Mesh(tGeom, tMat);
     tracer.position.copy(start).lerp(end, 0.5);
     tracer.lookAt(end);
-    scene.add(tracer);
-    tracers.push({ mesh: tracer, age: 0, life: 0.10 });
+    fxOverlayGroup.add(tracer);
+    tracers.push({ mesh: tracer, age: 0, life: 0.085 });
   }
 
   // ─── Camera Switcher & Input ───────────────────────────────────────────────
@@ -1065,12 +1107,22 @@ async function init() {
     "wheel",
     (e) => {
       if (cameraMode === "orbit") return;
-      topDownZoom = THREE.MathUtils.clamp(topDownZoom + e.deltaY * 0.011, 8.5, 28.0);
+      topDownZoom = THREE.MathUtils.clamp(topDownZoom + e.deltaY * 0.012, 8.5, 32.0);
     },
     { passive: true }
   );
 
   const keys = new Set();
+  const syncAutoShotUI = () => {
+    const btn = document.getElementById("btn-autoshot");
+    const chk = document.getElementById("opt-autoShot");
+    if (btn) {
+      btn.textContent = state.autoShot ? "Auto-Shot: ON" : "Auto-Shot: OFF";
+      btn.classList.toggle("active", state.autoShot);
+    }
+    if (chk) chk.checked = state.autoShot;
+  };
+
   window.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
     keys.add(k);
@@ -1078,6 +1130,10 @@ async function init() {
       state.flashlight = !state.flashlight;
       document.getElementById("opt-flashlight").checked = state.flashlight;
       applyAllSettings();
+    } else if (k === "q") {
+      state.autoShot = !state.autoShot;
+      syncAutoShotUI();
+      showVocab("autoShot");
     } else if (k === " ") {
       e.preventDefault();
       if (cameraMode !== "orbit" && dodgeCooldown <= 0 && playerDownedTimer <= 0) {
@@ -1101,9 +1157,9 @@ async function init() {
       const nextIdx = (CAM_ORDER.indexOf(cameraMode) + 1) % CAM_ORDER.length;
       setCameraMode(CAM_ORDER[nextIdx]);
     } else if (k === "-" || k === "_") {
-      topDownZoom = THREE.MathUtils.clamp(topDownZoom + 1.8, 8.5, 28.0);
+      topDownZoom = THREE.MathUtils.clamp(topDownZoom + 1.8, 8.5, 32.0);
     } else if (k === "=" || k === "+") {
-      topDownZoom = THREE.MathUtils.clamp(topDownZoom - 1.8, 8.5, 28.0);
+      topDownZoom = THREE.MathUtils.clamp(topDownZoom - 1.8, 8.5, 32.0);
     }
   });
   window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -1117,9 +1173,11 @@ async function init() {
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const aimPoint = new THREE.Vector3(2.5, 0, -2.0);
   let hasMouseMoved = false;
+  let timeSinceMouseMove = 99;
 
   window.addEventListener("pointermove", (e) => {
     hasMouseMoved = true;
+    timeSinceMouseMove = 0;
     lastMouseScreenX = e.clientX;
     lastMouseScreenY = e.clientY;
     mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -1129,7 +1187,6 @@ async function init() {
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button === 0 && cameraMode !== "orbit") {
       isPointerDown = true;
-      if (fireCooldown <= 0) fireWeapon();
     }
   });
   window.addEventListener("pointerup", () => {
@@ -1198,7 +1255,7 @@ async function init() {
   const boolKeys = [
     "scanned", "albedo", "normal", "roughness", "metallic", "ao",
     "shadows", "ibl", "overhead", "flashlight", "emergency", "fog",
-    "puddles", "planarReflect", "drips", "wetness", "gtao", "tonemapping", "bloom", "filmGrade", "zombieAI",
+    "puddles", "planarReflect", "drips", "wetness", "gtao", "tonemapping", "bloom", "filmGrade", "autoShot", "zombieAI",
   ];
 
   for (const key of boolKeys) {
@@ -1210,6 +1267,7 @@ async function init() {
         swarm.clearManualPreview();
         syncAnimChips();
       }
+      if (key === "autoShot") syncAutoShotUI();
       showVocab(key);
       applyAllSettings();
     });
@@ -1284,6 +1342,12 @@ async function init() {
     }
   });
 
+  document.getElementById("btn-autoshot").addEventListener("click", () => {
+    state.autoShot = !state.autoShot;
+    syncAutoShotUI();
+    showVocab("autoShot");
+  });
+
   document.getElementById("btn-audio").addEventListener("click", (e) => {
     const muted = sound.toggleMute();
     e.target.textContent = muted ? "SFX: OFF" : "SFX: ON";
@@ -1303,6 +1367,7 @@ async function init() {
   });
 
   applyAllSettings();
+  syncAutoShotUI();
   updatePlayerHUD();
   setCameraMode("topdown");
 
@@ -1313,6 +1378,7 @@ async function init() {
   const _wLeftPole = new THREE.Vector3();
   const _aimForward = new THREE.Vector3();
   const _camLookAhead = new THREE.Vector3();
+  const _screenProj = new THREE.Vector3();
   const _qFlinch = new THREE.Quaternion();
   const _eFlinch = new THREE.Euler();
   const _targetVel = new THREE.Vector3();
@@ -1356,9 +1422,6 @@ async function init() {
     const dt = rawDt;
 
     fireCooldown = Math.max(0, fireCooldown - dt);
-    if (isPointerDown && cameraMode !== "orbit" && fireCooldown <= 0) {
-      fireWeapon();
-    }
 
     // Player downed auto-recovery (with radial scatter + 2.2s i-frames!) & regen
     playerInvulnTimer = Math.max(0, playerInvulnTimer - dt);
@@ -1543,14 +1606,47 @@ async function init() {
       bHead.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
     }
 
-    // Responsive mouse aim (works in both Top-Down 3D and Isometric 3/4!)
+    // Responsive mouse aim (with idle-cursor Auto-Shot threat assist that prioritizes visible targets!)
+    timeSinceMouseMove += dt;
     if (cameraMode !== "orbit") {
-      if (hasMouseMoved) {
+      // Pick strictly unobstructed, visible living zombie for idle Auto-Shot assist!
+      let nearestVisible = null;
+      let bestDist = Infinity;
+      for (const z of swarm.pool) {
+        if (!z.active || z.dead) continue;
+        const dx = z.root.position.x - operator.position.x;
+        const dz = z.root.position.z - operator.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 12.5 || d >= bestDist) continue;
+        // Strict line-of-sight check against ALL walls, crates, barrels & shipping container!
+        let blocked = false;
+        if (d > 0.25) {
+          const ndx = dx / d;
+          const ndz = dz / d;
+          for (const box of warehouse.colliders) {
+            if (intersectRayAABB2D(operator.position.x, operator.position.z, ndx, ndz, box, d - 0.35) !== null) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+        if (blocked) continue;
+        bestDist = d;
+        nearestVisible = z.root.position;
+      }
+
+      if (
+        state.autoShot &&
+        state.zombieAI &&
+        (!hasMouseMoved || timeSinceMouseMove > 1.1) &&
+        nearestVisible
+      ) {
+        aimPoint.copy(nearestVisible);
+      } else if (hasMouseMoved) {
         raycaster.setFromCamera(mouseNDC, camera);
         raycaster.ray.intersectPlane(groundPlane, aimPoint);
-      } else {
-        const nearest = swarm.getNearestLivingPosition(operator.position);
-        if (nearest) aimPoint.copy(nearest);
+      } else if (nearestVisible) {
+        aimPoint.copy(nearestVisible);
       }
       const targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
       let diff = targetYaw - operator.rotation.y;
@@ -1600,6 +1696,23 @@ async function init() {
     reticleGroup.position.set(aimPoint.x, 0.025, aimPoint.z);
     reticleGroup.scale.setScalar(1.0 + rifleRecoil * 3.8);
     reticleMat.color.setHex(rayInfo.hitZombie ? 0xff3333 : 0x38bdf8);
+
+    // Unified Manual Hold-Fire & Smart Auto-Shot AFTER rifle & IK matrices are up-to-date (zero 1-frame tracer lag!)
+    const wantManualFire = isPointerDown && cameraMode !== "orbit";
+    const wantAutoFire =
+      state.autoShot &&
+      state.zombieAI &&
+      cameraMode !== "orbit" &&
+      Boolean(rayInfo.hitZombie);
+
+    if (playerDownedTimer <= 0 && fireCooldown <= 0 && (wantManualFire || wantAutoFire)) {
+      if (wantAutoFire && !wantManualFire) {
+        _screenProj.copy(rayInfo.end).project(camera);
+        lastMouseScreenX = (_screenProj.x * 0.5 + 0.5) * window.innerWidth;
+        lastMouseScreenY = (-_screenProj.y * 0.5 + 0.5) * window.innerHeight;
+      }
+      fireWeapon();
+    }
 
     // Soldier armor hurt flash
     if (playerArmorFlash > 0) {
@@ -1687,7 +1800,7 @@ async function init() {
       const gs = gunSmokes[i];
       gs.age += dt;
       if (gs.age >= gs.life) {
-        scene.remove(gs.sprite);
+        fxOverlayGroup.remove(gs.sprite);
         gs.sprite.material.dispose();
         gunSmokes.splice(i, 1);
       } else {
@@ -1714,7 +1827,7 @@ async function init() {
       const tr = tracers[i];
       tr.age += dt;
       if (tr.age >= tr.life) {
-        scene.remove(tr.mesh);
+        fxOverlayGroup.remove(tr.mesh);
         tr.mesh.geometry.dispose();
         tr.mesh.material.dispose();
         tracers.splice(i, 1);
@@ -1726,7 +1839,7 @@ async function init() {
       const p = impactParticles[i];
       p.age += dt;
       if (p.age >= p.life) {
-        scene.remove(p.mesh);
+        fxOverlayGroup.remove(p.mesh);
         p.mesh.material.dispose();
         impactParticles.splice(i, 1);
       } else {
@@ -1743,7 +1856,7 @@ async function init() {
       const s = shellCasings[i];
       s.age += dt;
       if (s.age >= s.life) {
-        scene.remove(s.mesh);
+        fxOverlayGroup.remove(s.mesh);
         shellCasings.splice(i, 1);
       } else {
         s.vel.y -= 11.0 * dt;
@@ -1830,7 +1943,7 @@ async function init() {
     setOperatorAnim,
     setCameraMode,
     setZoom: (z) => {
-      topDownZoom = THREE.MathUtils.clamp(z, 8.5, 28.0);
+      topDownZoom = THREE.MathUtils.clamp(z, 8.5, 32.0);
     },
     fireWeapon,
     damagePlayer,

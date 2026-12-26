@@ -119,6 +119,12 @@ export const VOCABULARY = {
     gamedev: "Final ShaderPass adding cool-teal shadow / warm-amber highlight split-toning, lens vignette, fine animated film grain, and hit-reactive chromatic aberration.",
     blender: "Compositor -> Color Balance (Lift/Gamma/Gain) + Lens Distortion + Film Grain."
   },
+  autoShot: {
+    term: "Auto-Shot (Smart Line-of-Sight Auto-Fire)",
+    casual: "Automatically fires your rifle whenever a zombie enters your aim line (and auto-tracks nearby threats if your mouse is idle). Press Q or click Auto-Shot to toggle.",
+    gamedev: "Combines obstacle-clipped raycast lock detection with idle-cursor nearest-threat assist while yielding immediately to manual mouse aiming.",
+    blender: "Gameplay logic layer running inside Three.js above the Blender-rigged skeletal animation & 2-Bone Arm IK pipeline."
+  },
   zombieAI: {
     term: "Skeletal Animation & AI Steering",
     casual: "Toggle whether the Blender-rigged zombie actively shambles toward you or freezes so you can inspect lighting & shaders.",

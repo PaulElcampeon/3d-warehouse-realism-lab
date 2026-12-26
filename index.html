@@ -28,6 +28,7 @@
         <button class="preset-btn" data-preset="ps2">Flat / Legacy</button>
         <button class="preset-btn" data-preset="clay">Clay / Greybox</button>
         <button class="preset-btn ghost" id="btn-concept">Concept Art</button>
+        <button class="preset-btn active" id="btn-autoshot" title="Toggle Auto-Shot (Q)">Auto-Shot: ON</button>
         <button class="preset-btn" id="btn-audio" title="Toggle Combat Audio">SFX: ON</button>
         <a class="preset-btn" href="/docs.html" target="_blank" style="text-decoration: none">Docs ↗</a>
       </div>
@@ -90,6 +91,7 @@
         <span><kbd>Space</kbd> Dodge</span>
         <span><kbd>Mouse</kbd> Aim</span>
         <span><kbd>Hold Click</kbd> Fire</span>
+        <span><kbd>Q</kbd> Auto-Shot</span>
         <span><kbd>F</kbd> Flashlight</span>
         <span><kbd>C</kbd> <span id="cam-mode-label">Cam: Top-Down 3D</span></span>
         <span><kbd>Scroll</kbd> / <kbd>-</kbd><kbd>+</kbd> Zoom</span>
@@ -196,6 +198,10 @@
           <label class="toggle" data-vocab="filmGrade">
             <input type="checkbox" id="opt-filmGrade" checked />
             <span>Cinematic Film Grade &amp; Grain</span>
+          </label>
+          <label class="toggle" data-vocab="autoShot">
+            <input type="checkbox" id="opt-autoShot" checked />
+            <span>Auto-Shot (Auto-Fire on Target)</span>
           </label>
           <label class="toggle" data-vocab="zombieAI">
             <input type="checkbox" id="opt-zombieAI" checked />
