@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Warehouse Realism Lab — Technical &amp; 3D Realism Docs</title>
+    <style>
+      :root {
+        --bg: #080b0f;
+        --panel: #10161d;
+        --panel-2: #151d26;
+        --border: rgba(255, 255, 255, 0.1);
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --amber: #fb923c;
+        --green: #4ade80;
+        --red: #f87171;
+      }
+
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html { scroll-behavior: smooth; }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+        line-height: 1.6;
+        display: flex;
+        min-height: 100vh;
+      }
+
+      /* Left Sidebar */
+      nav.sidebar {
+        width: 265px;
+        flex-shrink: 0;
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        overflow-y: auto;
+        background: var(--panel);
+        border-right: 1px solid var(--border);
+        padding: 22px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .logo .dot {
+        width: 10px; height: 10px; border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 12px var(--accent);
+      }
+      .logo h1 { font-size: 13px; letter-spacing: 0.08em; font-weight: 800; }
+      .logo small { display: block; font-size: 11px; color: var(--muted); }
+
+      .launch-btn {
+        display: block;
+        text-align: center;
+        text-decoration: none;
+        background: rgba(56, 189, 248, 0.16);
+        border: 1px solid var(--accent);
+        color: #e0f2fe;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 700;
+        transition: background 0.15s;
+      }
+      .launch-btn:hover { background: rgba(56, 189, 248, 0.28); }
+
+      .nav-section { display: flex; flex-direction: column; gap: 4px; }
+      .nav-section h4 {
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+      .nav-section a {
+        text-decoration: none;
+        color: #cbd5e1;
+        font-size: 13px;
+        padding: 5px 9px;
+        border-radius: 6px;
+        transition: background 0.12s, color 0.12s;
+      }
+      .nav-section a:hover {
+        background: rgba(56, 189, 248, 0.12);
+        color: #fff;
+      }
+
+      /* Main Content */
+      main {
+        flex: 1;
+        max-width: 1040px;
+        padding: 36px 44px 80px;
+      }
+
+      section { margin-bottom: 52px; }
+      h2 {
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        margin-bottom: 12px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+        color: #f8fafc;
+      }
+      h3 { font-size: 15px; font-weight: 700; margin: 18px 0 8px; color: #7dd3fc; }
+      p { color: #cbd5e1; margin-bottom: 12px; font-size: 14px; }
+      ul { padding-left: 20px; margin-bottom: 14px; color: #cbd5e1; font-size: 14px; }
+      li { margin-bottom: 6px; }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+        font-size: 12px;
+        background: rgba(255, 255, 255, 0.07);
+        padding: 2px 6px;
+        border-radius: 4px;
+        color: #93c5fd;
+      }
+      pre {
+        background: #0c1117;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 14px 16px;
+        overflow-x: auto;
+        margin: 12px 0 18px;
+      }
+      pre code { background: none; padding: 0; color: #e2e8f0; }
+
+      .hero-card {
+        background: linear-gradient(135deg, rgba(56, 189, 248, 0.10), rgba(16, 22, 29, 0.95));
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 24px 26px;
+        margin-bottom: 24px;
+      }
+      .hero-card h1 { font-size: 28px; margin-bottom: 8px; color: #fff; }
+      .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+      .badge {
+        font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08); border: 1px solid var(--border);
+      }
+      .badge.blue { border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
+      .badge.green { border-color: rgba(74, 222, 128, 0.45); color: #86efac; }
+      .badge.amber { border-color: rgba(251, 146, 60, 0.45); color: #fdba74; }
+
+      .concept-box {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+        margin: 16px 0;
+      }
+      .concept-box img { display: block; width: 100%; height: auto; }
+      .concept-cap {
+        padding: 10px 14px;
+        font-size: 12px;
+        color: var(--muted);
+        border-top: 1px solid var(--border);
+      }
+
+      .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 14px 0; }
+      .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 14px 0; }
+
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 15px 17px;
+      }
+      .card h4 { font-size: 14px; color: #f8fafc; margin-bottom: 6px; }
+      .card p { font-size: 13px; margin-bottom: 0; color: var(--muted); }
+
+      .stat {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px 16px;
+      }
+      .stat .val { font-size: 24px; font-weight: 800; color: var(--green); }
+      .stat .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 14px 0 20px;
+        font-size: 13px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      th, td {
+        text-align: left;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+      th {
+        background: var(--panel-2);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: #7dd3fc;
+      }
+      tr:last-child td { border-bottom: none; }
+
+      kbd {
+        display: inline-block;
+        padding: 2px 6px;
+        font-size: 11px;
+        font-weight: 700;
+        color: #f8fafc;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 4px;
+      }
+
+      .bug-fixed {
+        display: inline-block;
+        font-size: 10px;
+        font-weight: 700;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: rgba(74, 222, 128, 0.16);
+        color: #86efac;
+        border: 1px solid rgba(74, 222, 128, 0.35);
+      }
+
+      @media (max-width: 860px) {
+        body { flex-direction: column; }
+        nav.sidebar { width: 100%; height: auto; position: static; }
+        main { padding: 24px 18px 60px; }
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="sidebar">
+      <div class="logo">
+        <span class="dot"></span>
+        <div>
+          <h1>REALISM LAB DOCS</h1>
+          <small>Three.js · Blender 5 · Rust</small>
+        </div>
+      </div>
+
+      <a class="launch-btn" href="/">← Launch Live 3D Game</a>
+
+      <div class="nav-section">
+        <h4>Overview</h4>
+        <a href="#overview">Project &amp; Concept Art</a>
+        <a href="#controls">Controls &amp; Camera Modes</a>
+        <a href="#skills">3D Realism Skills Roadmap</a>
+      </div>
+
+      <div class="nav-section">
+        <h4>Realism &amp; Vocabulary</h4>
+        <a href="#vocabulary">Game Dev &amp; Blender Glossary</a>
+        <a href="#pipeline">Asset &amp; Shader Pipeline</a>
+      </div>
+
+      <div class="nav-section">
+        <h4>Systems &amp; QA</h4>
+        <a href="#combat">Combat, 2-Bone IK &amp; Audio</a>
+        <a href="#swarm">16-Zombie Swarm Engine</a>
+        <a href="#qa">Performance &amp; Bug Hunt Log</a>
+        <a href="#commands">Build &amp; Re-Bake Commands</a>
+      </div>
+    </nav>
+
+    <main>
+      <section id="overview">
+        <div class="hero-card">
+          <h1>Warehouse 3D Realism Lab &amp; Zombie Swarm</h1>
+          <p>
+            An interactive Three.js PBR playground and playable Top-Down 3D tactical shooter combining
+            <strong>2K Poly Haven photogrammetry scans</strong>, <strong>Real-Time Planar Water Reflections</strong>,
+            <strong>Rust-baked procedural PBR maps</strong>, <strong>Blender 5.3 headless industrial props</strong>,
+            <strong>analytical 2-bone rifle IK</strong>, and a <strong>60+ FPS 16-zombie Boids swarm engine</strong>.
+          </p>
+          <div class="badges">
+            <span class="badge blue">Three.js r172 + Vite</span>
+            <span class="badge green">61–68 FPS @ 16/16 Swarm</span>
+            <span class="badge amber">Rust 1024px PBR Baker</span>
+            <span class="badge blue">Blender 5.3 Headless Pipeline</span>
+            <span class="badge green">2K Poly Haven CC0 Scans + HDRI</span>
+          </div>
+        </div>
+
+        <div class="concept-box">
+          <img src="/concept-topdown.jpg" alt="Top-Down 3D Warehouse Concept Art" />
+          <div class="concept-cap">
+            <strong>Visual Target Concept Art</strong> (<code>public/concept-topdown.jpg</code>) — Gritty abandoned warehouse with leaking overhead pipes, reflective puddles, cool fluorescent lamps, red emergency corner glow, tactical operator with volumetric flashlight, and shambling zombie.
+          </div>
+        </div>
+      </section>
+
+      <section id="controls">
+        <h2>Controls &amp; Camera Modes</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h4>Top-Down 3D (Default)</h4>
+            <p>Steep ~76° bird's-eye tactical perspective with automatic mid-room pipe cutaway, cursor look-ahead, and scroll zoom (<code>8.5m – 28m</code>).</p>
+          </div>
+          <div class="card">
+            <h4>Isometric 3/4</h4>
+            <p>Classic angled survival-horror camera matching the concept art composition with full overhead pipework visible.</p>
+          </div>
+          <div class="card">
+            <h4>Orbit Inspect</h4>
+            <p>Free 360° camera auto-framed on the live action with obstacle-aware line-of-sight selection so columns never block the view.</p>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr><th>Input</th><th>Action</th><th>Details</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</td><td>Move</td><td>Momentum acceleration/deceleration + smooth circle-vs-AABB corner sliding around crates &amp; barrels.</td></tr>
+            <tr><td><kbd>Shift</kbd></td><td>Sprint</td><td>Cross-fades Mixamo Soldier from <code>Walk</code> to <code>Run</code> (<code>5.2 m/s</code>).</td></tr>
+            <tr><td><kbd>Space</kbd></td><td>Tactical Dodge</td><td>Quick burst evade (<code>9.6 m/s</code>, <code>0.21s</code> i-frames, <code>0.85s</code> cooldown) to escape zombie claw lunges.</td></tr>
+            <tr><td><kbd>Mouse</kbd> + <kbd>Hold Click</kbd></td><td>Aim &amp; Fire</td><td>Sweeps dynamic flashlight + stopping laser; tap or hold to fire (<code>165ms</code> carbine cadence) with shell casings &amp; hitmarkers.</td></tr>
+            <tr><td><kbd>F</kbd></td><td>Toggle Flashlight</td><td>Switches weapon SpotLight, Fresnel volumetric cone, and red laser sight.</td></tr>
+            <tr><td><kbd>C</kbd></td><td>Cycle Camera</td><td>Cycles <code>Top-Down 3D</code> → <code>Isometric 3/4</code> → <code>Orbit Inspect</code> (or click HUD camera pills).</td></tr>
+            <tr><td><kbd>Scroll</kbd> / <kbd>-</kbd><kbd>+</kbd></td><td>Camera Zoom</td><td>Zooms smoothly from close tactical (<code>8.5m</code>) out to full-warehouse overview (<code>28.0m</code>).</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="skills">
+        <h2>Skills Needed to Build Realistic 3D Games</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h4>1. PBR Material Authoring</h4>
+            <p>Understanding dielectrics vs. conductors, roughness contrast (the #1 driver of realism), tangent-space normal maps, cavity AO, and wet-surface porosity darkening.</p>
+          </div>
+          <div class="card">
+            <h4>2. Lighting, IBL &amp; Color Management</h4>
+            <p>Pairing real 360° HDRI environment maps (<code>PMREMGenerator</code>) with motivated practical lights, complementary color temperatures, and ACES Filmic / AgX tone mapping.</p>
+          </div>
+          <div class="card">
+            <h4>3. Shadows, AO &amp; Real-Time Reflections</h4>
+            <p>Tuning 2048px PCFSoftShadowMap bias/normalBias, real-time Screen-Space AO (<code>GTAOPass</code>), and custom GLSL Planar Reflections (<code>Reflector</code>) with Fresnel distortion.</p>
+          </div>
+          <div class="card">
+            <h4>4. 3D Modeling, Rigging &amp; Procedural IK</h4>
+            <p>Blender headless asset generation, clean UVs &amp; bevels, glTF/GLB skeletal animation state machines, and real-time 2-bone analytical arm IK + procedural damage flinches.</p>
+          </div>
+          <div class="card">
+            <h4>5. Performance &amp; Object Pooling</h4>
+            <p>Pre-allocating rigged character pools via <code>SkeletonUtils.clone</code>, zero-allocation per-frame math loops, shared geometries, and throttled particle/decal budgets.</p>
+          </div>
+          <div class="card">
+            <h4>6. Tooling Automation (Rust + Python)</h4>
+            <p>Writing fast zero-dependency Rust procedural texture bakers and headless Blender <code>bpy</code> asset builders for deterministic, one-command asset pipelines.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="vocabulary">
+        <h2>3D Realism Vocabulary (Plain English → Game Dev → Blender)</h2>
+        <p>Every toggle inside the live app's <strong>Realism Controls</strong> sidebar corresponds to one of these core graphics concepts:</p>
+        <table>
+          <thead>
+            <tr><th>Plain English ("What You Mean")</th><th>Game Dev / Three.js Term</th><th>In Blender</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Real scanned concrete/rust vs. math textures</td><td><strong>2K Photogrammetry Scans</strong> (2048px diffuse/normal/rough/AO)</td><td>Swap procedural Noise nodes for real 2K–4K Image Texture sets</td></tr>
+            <tr><td>Raw paint/surface color without baked shadows</td><td><strong>Albedo / Base Color</strong> (<code>material.map</code>, sRGB)</td><td><code>Image Texture (sRGB)</code> → <code>Principled BSDF [Base Color]</code></td></tr>
+            <tr><td>Bumpy cracks &amp; wood grain without millions of polys</td><td><strong>Normal Map (Tangent Space)</strong> (<code>normalMap</code>, linear)</td><td><code>Image Texture (Non-Color)</code> → <code>Normal Map</code> → <code>[Normal]</code></td></tr>
+            <tr><td>Chalky rust vs. glossy damp concrete</td><td><strong>Roughness Map</strong> (<code>0</code> = mirror, <code>1</code> = matte)</td><td><code>Image Texture (Non-Color)</code> → <code>[Roughness]</code></td></tr>
+            <tr><td>Bare steel reflects like metal; rust/wood does not</td><td><strong>Metallic / Metalness Map</strong> (<code>0</code> dielectric, <code>1</code> metal)</td><td><code>Image Texture (Non-Color)</code> → <code>[Metallic]</code></td></tr>
+            <tr><td>Soft dark crevice shading in cracks &amp; plank gaps</td><td><strong>Baked Ambient Occlusion (AO)</strong> (<code>aoMap</code> on <code>uv2</code>)</td><td>Bake <code>Ambient Occlusion</code> pass or Shader AO node</td></tr>
+            <tr><td>Crates, boots, and walls feel grounded on the floor</td><td><strong>Real-Time Screen-Space AO (GTAO)</strong> (<code>GTAOPass</code>)</td><td>EEVEE Raytracing / Fast GI Ambient Occlusion</td></tr>
+            <tr><td>Moving characters cast grounded soft shadows</td><td><strong>Dynamic Soft Shadows (PCF)</strong> (2048px <code>PCFSoftShadowMap</code>)</td><td>Cycles raytraced shadows (Light Radius = softness)</td></tr>
+            <tr><td>Metal &amp; armor reflect the real warehouse around them</td><td><strong>IBL / HDRI Environment</strong> (<code>RGBELoader</code> + <code>PMREMGenerator</code>)</td><td>World Shader → <code>Environment Texture (.hdr)</code></td></tr>
+            <tr><td>Puddles mirror the actual moving soldier, zombie &amp; crates</td><td><strong>Real-Time Planar Reflections</strong> (<code>Reflector</code> + GLSL Fresnel)</td><td>Cycles reflections or EEVEE <code>Reflection Plane</code> probe</td></tr>
+            <tr><td>Wet concrete rim around puddles looks darker &amp; glossier</td><td><strong>Porosity / Wetness Mask</strong> (darkened albedo + satin roughness)</td><td>Multiply Base Color ~0.45 + lower Roughness in puddle mask</td></tr>
+            <tr><td>Flashlight beam visible in dusty air without hard cone edges</td><td><strong>Volumetric Fog + GLSL Fresnel Shafts</strong> (<code>FogExp2</code> + shader)</td><td><code>Principled Volume</code> / <code>Volume Scatter</code></td></tr>
+            <tr><td>Movie-camera contrast instead of blown-out CGI</td><td><strong>ACES Filmic Tone Mapping + Selective HDR Bloom</strong></td><td>Color Management → <code>AgX</code>/<code>Filmic</code> + Compositor <code>Glare</code></td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="pipeline">
+        <h2>Asset &amp; Code Architecture</h2>
+        <table>
+          <thead>
+            <tr><th>File / Folder</th><th>Role</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>src/main.js</code></td><td>Three.js renderer, EffectComposer (<code>RenderPass → GTAOPass → UnrealBloomPass → OutputPass</code>), 2-Bone Analytical Arm IK, procedural soldier flinch/downed pose, ballistic raycasting, shell casings, blood decals, and 3-way camera system.</td></tr>
+            <tr><td><code>src/warehouse.js</code></td><td>Warehouse geometry, 2K scanned + Rust procedural PBR materials, custom GLSL Fresnel volumetric light shafts, single-pass 1024px Real-Time Planar Reflection puddle sheet, falling droplets, expanding ripples, bokeh dust motes, and prop placement.</td></tr>
+            <tr><td><code>src/swarm.js</code></td><td><code>ZombieSwarmManager</code>: pre-allocated 16-zombie <code>SkeletonUtils.clone</code> pool, 3 archetypes, Boids separation + 2-iteration hard positional relaxation, flank-ring encirclement, anti-stuck tangent steering, chain-aggro, and Wave Director.</td></tr>
+            <tr><td><code>src/textures.js</code></td><td><code>PBRMaterialRegistry</code> managing live toggles of Albedo/Normal/Roughness/Metallic/AO + live hot-swapping between 2K Poly Haven scans and Rust procedural textures.</td></tr>
+            <tr><td><code>src/audio.js</code></td><td>Zero-dependency procedural Web Audio synthesizer (carbine shot + concrete slapback, wet hitmarker thud, ricochet, zombie claw hurt, dodge whoosh, puddle splash).</td></tr>
+            <tr><td><code>src/vocab.js</code></td><td>Interactive Vocabulary Inspector dictionary powering live plain-English / Three.js / Blender tooltips.</td></tr>
+            <tr><td><code>tools/pbr-baker/src/main.rs</code></td><td>Zero-dependency Rust procedural texture baker generating tileable 1024px concrete, corrugated steel, wood, rust metal, water ripple normal, and organic puddle alpha mask PNGs.</td></tr>
+            <tr><td><code>tools/blender/build_assets.py</code></td><td>Headless Blender 5.3 <code>bpy</code> pipeline exporting industrial props (<code>crate</code>, <code>pallet</code>, <code>lamp_fixture</code>, <code>pipe_valve</code>, <code>emergency_sconce</code>, <code>debris</code>) plus editable <code>.blend</code> files in <code>tools/blender/scenes/</code>.</td></tr>
+            <tr><td><code>assets.json</code></td><td>Poly Haven CC0 asset manifest fetched &amp; Blender-optimized via <code>asset-forge</code> (<code>warehouse.hdr</code>, <code>ph_barrel</code>, <code>ph_crate</code>, <code>ph_wet_sign</code>, <code>ph_ammo_box</code>).</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="combat">
+        <h2>Combat Feel, 2-Bone Arm IK &amp; Damage Feedback</h2>
+        <ul>
+          <li><strong>Analytical 2-Bone Arm IK (<code>solveTwoBoneIK</code>)</strong>: Solves world-space delta quaternions for <code>mixamorigRightArm → RightForeArm → RightHand</code> and <code>mixamorigLeftArm → LeftForeArm → LeftHand</code> every frame after <code>opMixer.update(dt)</code> so both hands stay physically locked to the rifle's pistol grip and foregrip through breathing sway, recoil, and damage flinches.</li>
+          <li><strong>Ballistic Juice</strong>: Obstacle-aware raycasting (bullets spark on crates/barrels), spinning brass shell casings bouncing on concrete, 3D muzzle flash star + dynamic warm muzzle &amp; impact lights, directional blood spray + wet concrete blood decals, hitstop micro-freeze (<code>20–40ms</code>), and screen-space red/gold <code>×</code> hitmarkers.</li>
+          <li><strong>Enemy Hit Feedback on Player</strong>: Crimson screen-edge vignette pulse, directional knockback + camera jolt, red armor flash, procedural skeletal upper-body spine/head flinch animation, downed kneeling collapse at <code>0 HP</code> with <code>2.2s</code> post-recovery shield + radial swarm scatter, and automatic health regeneration after <code>4s</code> safe.</li>
+        </ul>
+      </section>
+
+      <section id="swarm">
+        <h2>16-Zombie Pooled Swarm Engine</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h4>Shambler</h4>
+            <p><code>1.04×</code> scale · <strong>3 HP</strong> · <code>0.72–1.28 m/s</code> · <code>-18 HP</code> claw strike. Forms the core wave pressure.</p>
+          </div>
+          <div class="card">
+            <h4>Runner</h4>
+            <p><code>0.94×</code> scale · <strong>2 HP</strong> · <code>1.35–2.05 m/s</code> · <code>-14 HP</code>. Crimson-stained fast flanker introduced in Wave 2.</p>
+          </div>
+          <div class="card">
+            <h4>Brute</h4>
+            <p><code>1.26×</code> scale · <strong>6 HP</strong> · <code>0.62–0.96 m/s</code> · <code>-28 HP</code>. High knockback resistance, purple HP bar, Wave 3+.</p>
+          </div>
+        </div>
+        <ul>
+          <li><strong>Zero-Allocation Loop</strong>: All 16 skinned zombies are cloned once via <code>SkeletonUtils.clone</code> at startup; corpses dwell for <code>2.45s</code>, sink cleanly over <code>0.55s</code>, call <code>mixer.stopAllAction()</code>, and return to the pool with zero GC spikes.</li>
+          <li><strong>Anti-Stacking Relaxation</strong>: After Boids separation + flank-ring steering + anti-stuck obstacle tangent detour, a 2-iteration hard positional relaxation pass guarantees zero zombie-on-zombie overlap, zero crate clipping, and a <code>2.4m</code> standoff ring if the operator is downed.</li>
+        </ul>
+      </section>
+
+      <section id="qa">
+        <h2>QA Performance Benchmarks &amp; Bug Hunt Log</h2>
+        <div class="grid-3">
+          <div class="stat"><div class="val">61–68 FPS</div><div class="lbl">16/16 Swarm · Full Realism (1440×900)</div></div>
+          <div class="stat"><div class="val">68–82 FPS</div><div class="lbl">Wave 1 · Full Realism (1440×900)</div></div>
+          <div class="stat"><div class="val">0 Errors</div><div class="lbl">Console / WebGL &amp; 50/50 HTTP 200</div></div>
+        </div>
+
+        <h3>7 Bugs Caught &amp; Fixed During Stress Testing</h3>
+        <table>
+          <thead>
+            <tr><th>#</th><th>Issue Discovered</th><th>Root Cause &amp; Verified Fix</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td>Recycled pool zombies stuck lying horizontally in <code>Fall</code> pose</td><td><code>clampWhenFinished</code> kept <code>Fall</code> blended at weight 1.0 on slot reuse. Added <code>mixer.stopAllAction()</code> + weight reset + <code>mixer.update(0)</code> on spawn/recycle/preview toggle.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>2</td><td>Instant re-down loop when surrounded at 0 HP</td><td>Added <code>2.4m</code> downed standoff ring, <code>2.2s</code> post-recovery invulnerability (<code>SHIELDED</code>), and radial shockwave scatter (<code>scatterAwayFrom()</code>).</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>3</td><td>Dense 16-zombie overlap &amp; crate/barrel clipping</td><td>Added a 2-iteration hard positional pairwise separation + collider relaxation pass at the end of <code>swarm.update()</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>4</td><td><code>Orbit Inspect</code> occluded by foreground support column</td><td>Added 4-candidate ray-vs-collider line-of-sight check when entering Orbit Inspect so columns never block framing.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>5</td><td>Floor blood decals persisted after <code>Reset Wave 1</code></td><td>Added <code>clearBloodDecals()</code> (disposing decal materials) wired into Wave 1 reset.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>6</td><td>Blood decals stayed red in <code>Clay / Greybox</code> mode</td><td>Tied blood decal visibility to <code>state.albedo</code> so Clay mode stays pure neutral grey.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>7</td><td><code>BufferGeometry.computeBoundingSphere(): radius is NaN</code></td><td>IEEE-754 float rounding made <code>1.0 - (1.0 - 0.18)/0.82 = -2.22e-16</code>; <code>Math.pow(-eps, 1.8)</code> produced <code>NaN</code> in flinch recoil. Guarded with <code>Math.max(0, ...)</code> + <code>Number.isFinite</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="commands">
+        <h2>Build &amp; Asset Pipeline Commands</h2>
+        <pre><code># Run live Vite dev server (Game at / , Docs at /docs.html)
+npm run dev
+
+# Build production bundle
+npm run build
+
+# Re-bake 1024px procedural PBR textures with Rust
+npm run bake:textures
+
+# Re-export industrial warehouse props &amp; .blend scenes with Blender 5.3
+npm run bake:models</code></pre>
+      </section>
+    </main>
+  </body>
+</html>

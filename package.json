@@ -1,0 +1,19 @@
+{
+  "name": "3d-realism-showcase",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 5173",
+    "bake:textures": "cargo run --release --manifest-path tools/pbr-baker/Cargo.toml -- public/textures",
+    "bake:models": "blender --background --python tools/blender/build_assets.py"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.7"
+  }
+}

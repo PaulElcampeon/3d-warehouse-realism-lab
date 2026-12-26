@@ -1,0 +1,39 @@
+{
+  "title": "Warehouse Realism Lab — CC0 Poly Haven Pack",
+  "assets": [
+    {
+      "id": "empty_warehouse_01",
+      "type": "polyhaven-hdri",
+      "res": "1k",
+      "out": "./public/textures/hdri/warehouse.hdr"
+    },
+    {
+      "id": "Barrel_01",
+      "type": "polyhaven-model",
+      "res": "1k",
+      "out": "./public/models/ph_barrel.glb",
+      "optimize": { "maxTris": 8000, "texSize": 512, "ground": true }
+    },
+    {
+      "id": "wooden_crate_01",
+      "type": "polyhaven-model",
+      "res": "1k",
+      "out": "./public/models/ph_crate.glb",
+      "optimize": { "maxTris": 8000, "texSize": 512, "ground": true }
+    },
+    {
+      "id": "WetFloorSign_01",
+      "type": "polyhaven-model",
+      "res": "1k",
+      "out": "./public/models/ph_wet_sign.glb",
+      "optimize": { "maxTris": 6000, "texSize": 512, "ground": true }
+    },
+    {
+      "id": "ammo_box",
+      "type": "polyhaven-model",
+      "res": "1k",
+      "out": "./public/models/ph_ammo_box.glb",
+      "optimize": { "maxTris": 6000, "texSize": 512, "ground": true }
+    }
+  ]
+}

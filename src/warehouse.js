@@ -1,0 +1,924 @@
+import * as THREE from "three";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+
+/**
+ * Ensures uv2 exists so Three.js aoMap works cleanly on all geometries.
+ */
+function ensureUV2(geom) {
+  if (geom && geom.attributes.uv && !geom.attributes.uv2) {
+    geom.setAttribute("uv2", geom.attributes.uv);
+  }
+  return geom;
+}
+
+/**
+ * Custom GLSL Volumetric Light Shaft shader with smooth Fresnel edge falloff,
+ * axial distance decay, and subtle drifting dust haze (eliminates hard cone edges!).
+ */
+export function createVolumetricBeamMaterial(colorHex, opacity = 0.22) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uOpacity: { value: opacity },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+
+      void main() {
+        // vUv.y = 1 at cone tip (light source), 0 at cone far base
+        vec3 V = normalize(vViewPos);
+        vec3 N = normalize(vNormalView);
+        float fresnel = pow(abs(dot(N, V)), 2.1);
+
+        // Smooth fade at both tip and far end
+        float tipFade = smoothstep(1.0, 0.86, vUv.y);
+        float distFade = pow(smoothstep(0.0, 0.85, vUv.y), 1.55);
+
+        // Drifting dusty warehouse haze inside the beam
+        float dust = 0.78 + 0.22 * noise(vec2(vUv.x * 8.0 + uTime * 0.08, vUv.y * 5.0 - uTime * 0.14));
+
+        float alpha = fresnel * tipFade * distFade * dust * uOpacity;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+}
+
+/**
+ * Balanced procedural Warehouse HDRI Environment for PMREMGenerator.
+ * Gives realistic soft reflections of overhead fluorescent strips and red emergency glow
+ * without creating blown-out white circular blobs in puddles.
+ */
+export function buildWarehouseEnvMap(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x090d12);
+
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(28, 12, 24),
+    new THREE.MeshBasicMaterial({ color: 0x0e1319, side: THREE.BackSide })
+  );
+  envScene.add(box);
+
+  // Subtle elongated fluorescent ceiling strips
+  const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.9, 3.3) });
+  for (const [x, z] of [[-4.2, -2.0], [3.0, -2.5], [-0.5, 2.8]]) {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.28), stripMat);
+    strip.position.set(x, 5.7, z);
+    strip.rotation.x = Math.PI / 2;
+    envScene.add(strip);
+  }
+
+  // Soft red industrial accent on northeast wall
+  const redGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 1.4),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.6, 0.45, 0.22), side: THREE.DoubleSide })
+  );
+  redGlow.position.set(8.2, 3.2, -7.8);
+  envScene.add(redGlow);
+
+  // Subtle warm-slate concrete floor bounce
+  const floorBounce = new THREE.Mesh(
+    new THREE.PlaneGeometry(26, 22),
+    new THREE.MeshBasicMaterial({ color: 0x13171c })
+  );
+  floorBounce.rotation.x = -Math.PI / 2;
+  floorBounce.position.y = -5.5;
+  envScene.add(floorBounce);
+
+  const rt = pmrem.fromScene(envScene, 0.035);
+  pmrem.dispose();
+  return rt.texture;
+}
+
+export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProps }) {
+  const colliders = [];
+  const addCollider = (cx, cz, halfW, halfD) => {
+    colliders.push({
+      minX: cx - halfW,
+      maxX: cx + halfW,
+      minZ: cz - halfD,
+      maxZ: cz + halfD,
+    });
+  };
+
+  // ── 1. Dual-Source PBR Materials (2K Poly Haven Scans + Rust Procedural) ───
+  const concreteMat = pbr.createSet("concrete", {
+    scannedName: "concrete_scanned",
+    scannedRepeatX: 5.5,
+    scannedRepeatY: 4.5,
+    scannedMetalness: 0.0,
+    repeatX: 4.5,
+    repeatY: 3.7,
+    normalScale: 1.25,
+    roughness: 1.0,
+    metalness: 0.0,
+    aoIntensity: 1.15,
+  });
+
+  const corrugatedMat = pbr.createSet("corrugated", {
+    scannedName: "corrugated_scanned",
+    scannedRepeatX: 4.5,
+    scannedRepeatY: 1.5,
+    scannedMetalness: 0.58,
+    repeatX: 5,
+    repeatY: 1.5,
+    normalScale: 1.35,
+    roughness: 1.0,
+    metalness: 1.0,
+    aoIntensity: 1.15,
+  });
+
+  const woodMat = pbr.createSet("wood", {
+    repeatX: 1.1,
+    repeatY: 1.1,
+    normalScale: 1.15,
+    roughness: 1.0,
+    metalness: 0.0,
+    aoIntensity: 1.0,
+  });
+
+  const rustMetalMat = pbr.createSet("rust_metal", {
+    scannedName: "rust_metal_scanned",
+    scannedRepeatX: 2.0,
+    scannedRepeatY: 2.0,
+    scannedMetalness: 0.55,
+    repeatX: 1.8,
+    repeatY: 1.8,
+    normalScale: 1.25,
+    roughness: 1.0,
+    metalness: 1.0,
+    aoIntensity: 1.0,
+  });
+
+  // ── 2. Warehouse Floor & Cutaway Corrugated Walls ───────────────────────────
+  const W = 22;
+  const D = 18;
+  const H = 5.4;
+
+  const floor = new THREE.Mesh(ensureUV2(new THREE.PlaneGeometry(W, D)), concreteMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  const northWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(W, H, 0.35)), corrugatedMat);
+  northWall.position.set(0, H / 2, -D / 2);
+  northWall.receiveShadow = true;
+  northWall.castShadow = true;
+  scene.add(northWall);
+
+  const westWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, H, D)), corrugatedMat);
+  westWall.position.set(-W / 2, H / 2, 0);
+  westWall.receiveShadow = true;
+  westWall.castShadow = true;
+  scene.add(westWall);
+
+  const eastWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, 1.2, D)), corrugatedMat);
+  eastWall.position.set(W / 2, 0.6, 0);
+  eastWall.receiveShadow = true;
+  scene.add(eastWall);
+
+  const southWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(W, 0.85, 0.35)), corrugatedMat);
+  southWall.position.set(0, 0.425, D / 2);
+  southWall.receiveShadow = true;
+  scene.add(southWall);
+
+  // ── 3. Structural Steel I-Beam Columns & Back Bay Girder ────────────────────
+  const buildIBeam = (x, z) => {
+    const g = new THREE.Group();
+    const web = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.12, H, 0.36)), rustMetalMat);
+    const fl1 = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.36, H, 0.06)), rustMetalMat);
+    fl1.position.z = 0.18;
+    const fl2 = fl1.clone();
+    fl2.position.z = -0.18;
+    const base = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.58, 0.08, 0.58)), rustMetalMat);
+    base.position.y = -H / 2 + 0.04;
+    for (const m of [web, fl1, fl2, base]) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+      g.add(m);
+    }
+    g.position.set(x, H / 2, z);
+    scene.add(g);
+    addCollider(x, z, 0.35, 0.35);
+  };
+
+  for (const [cx, cz] of [
+    [-7.5, -5.0],
+    [0.0, -5.0],
+    [7.5, -5.0],
+    [-7.5, 2.5],
+    [7.5, 2.5],
+  ]) {
+    buildIBeam(cx, cz);
+  }
+
+  const backGirder = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(W - 0.5, 0.32, 0.28)), rustMetalMat);
+  backGirder.position.set(0, H - 0.35, -5.0);
+  backGirder.castShadow = true;
+  scene.add(backGirder);
+
+  // ── 4. Overhead Leaking Pipe Network + Blender Red Gate Valves ──────────────
+  const pipeGroup = new THREE.Group();
+  const pipeY = 4.68;
+
+  const mainPipe1 = new THREE.Mesh(
+    ensureUV2(new THREE.CylinderGeometry(0.11, 0.11, 20.5, 18)),
+    rustMetalMat
+  );
+  mainPipe1.rotation.z = Math.PI / 2;
+  mainPipe1.position.set(0, pipeY, -3.4);
+  mainPipe1.castShadow = true;
+  pipeGroup.add(mainPipe1);
+
+  const mainPipe2 = new THREE.Mesh(
+    ensureUV2(new THREE.CylinderGeometry(0.085, 0.085, 17.5, 18)),
+    rustMetalMat
+  );
+  mainPipe2.rotation.z = Math.PI / 2;
+  mainPipe2.position.set(1.0, pipeY + 0.18, -1.5);
+  mainPipe2.castShadow = true;
+  pipeGroup.add(mainPipe2);
+
+  const crossPipe = new THREE.Mesh(
+    ensureUV2(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 14)),
+    rustMetalMat
+  );
+  crossPipe.rotation.x = Math.PI / 2;
+  crossPipe.position.set(2.4, pipeY + 0.06, -2.45);
+  pipeGroup.add(crossPipe);
+
+  const leakDefs = [
+    { x: 2.4, z: -2.0, pipeZ: -3.4, sx: 5.4, sz: 4.5, rot: 0.3 },  // Center-right main puddle
+    { x: 1.6, z: 1.4, pipeZ: -1.5, sx: 4.8, sz: 3.9, rot: -0.5 },  // Foreground puddle (drips from overhead pipe/truss)
+    { x: -3.8, z: -3.4, pipeZ: -3.4, sx: 4.0, sz: 3.3, rot: 1.1 }, // Back-left puddle
+    { x: 6.0, z: -3.4, pipeZ: -3.4, sx: 4.4, sz: 3.7, rot: 2.1 },  // Red sconce reflection puddle
+  ];
+
+  // Mount Blender pipe_valve.glb directly ON the overhead pipes!
+  for (const lk of leakDefs) {
+    if (loadedProps.pipeValve) {
+      const valve = loadedProps.pipeValve.clone(true);
+      const vy = lk.pipeZ === -1.5 ? pipeY + 0.18 : pipeY;
+      valve.position.set(lk.x, vy, lk.pipeZ);
+      valve.traverse((c) => {
+        if (c.isMesh) {
+          c.castShadow = true;
+          pbr.registerModelMaterial(c.material);
+        }
+      });
+      pipeGroup.add(valve);
+    }
+  }
+  scene.add(pipeGroup);
+
+  // ── 5. Organically Feathered Reflective Water Puddles & Wet Concrete Halos ──
+  const puddleGroup = new THREE.Group();
+  const wetnessGroup = new THREE.Group();
+  const dripGroup = new THREE.Group();
+
+  const waterMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(0x060b10),
+    roughness: 0.14,
+    metalness: 0.10,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.18,
+    reflectivity: 0.72,
+    envMapIntensity: 0.78,
+    normalMap: waterNormal,
+    normalScale: new THREE.Vector2(0.38, 0.38),
+    alphaMap: puddleMask,
+    transparent: true,
+    opacity: 0.90,
+    depthWrite: false,
+  });
+
+  const wetHaloMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0x090c10),
+    roughness: 0.36,
+    metalness: 0.02,
+    envMapIntensity: 0.45,
+    alphaMap: puddleMask,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+
+  const puddles = [];
+  const droplets = [];
+  const ripples = [];
+
+  const dropGeom = new THREE.SphereGeometry(0.025, 8, 8);
+  dropGeom.scale(0.6, 2.4, 0.6);
+  const dropMat = new THREE.MeshStandardMaterial({
+    color: 0xbce6ff,
+    roughness: 0.08,
+    metalness: 0.1,
+    emissive: 0x3b6e8c,
+    emissiveIntensity: 0.75,
+  });
+
+  const rippleGeom = new THREE.RingGeometry(0.095, 0.106, 40);
+  rippleGeom.rotateX(-Math.PI / 2);
+
+  const spawnRipple = (x, z, maxScale = 6.5) => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xaad8f5,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(rippleGeom, mat);
+    ring.position.set(x, 0.018, z);
+    dripGroup.add(ring);
+    ripples.push({ mesh: ring, age: 0, life: 1.2, maxScale });
+  };
+
+  const quadGeom = new THREE.PlaneGeometry(1, 1);
+  quadGeom.rotateX(-Math.PI / 2);
+
+  for (const lk of leakDefs) {
+    // Larger damp-concrete porosity halo feathered smoothly via puddleMask
+    const wetMesh = new THREE.Mesh(quadGeom, wetHaloMat);
+    wetMesh.scale.set(lk.sx * 1.28, 1, lk.sz * 1.28);
+    wetMesh.position.set(lk.x, 0.005, lk.z);
+    wetMesh.rotation.y = lk.rot;
+    wetMesh.receiveShadow = true;
+    wetnessGroup.add(wetMesh);
+
+    // Reflective water puddle feathered smoothly into wet concrete
+    const waterMesh = new THREE.Mesh(quadGeom, waterMat);
+    waterMesh.scale.set(lk.sx, 1, lk.sz);
+    waterMesh.position.set(lk.x, 0.011, lk.z);
+    waterMesh.rotation.y = lk.rot;
+    waterMesh.receiveShadow = true;
+    puddleGroup.add(waterMesh);
+
+    puddles.push({ x: lk.x, z: lk.z, r: (lk.sx + lk.sz) * 0.20 });
+
+    for (let k = 0; k < 2; k++) {
+      const drop = new THREE.Mesh(dropGeom, dropMat);
+      drop.position.set(
+        lk.x + (Math.random() - 0.5) * 0.10,
+        pipeY - 0.25 - k * 2.2,
+        lk.z + (Math.random() - 0.5) * 0.10
+      );
+      dripGroup.add(drop);
+      droplets.push({
+        mesh: drop,
+        originX: lk.x,
+        originZ: lk.z,
+        vy: -1.4 - k * 2.4,
+      });
+    }
+  }
+
+  scene.add(wetnessGroup);
+  scene.add(puddleGroup);
+  scene.add(dripGroup);
+
+  // ── 5b. Real-Time Planar Reflection Water Sheet (1 Pass for All 4 Puddles!) ─
+  // Evaluates the exact same 4 feathered puddle masks in world space with live mirrored
+  // scene reflections (tDiffuse), animated water normal distortion, and Schlick Fresnel!
+  const puddleCenters = leakDefs.map((lk) => new THREE.Vector4(lk.x, lk.z, lk.sx, lk.sz));
+  const puddleRots = leakDefs.map((lk) => lk.rot);
+
+  const planarPuddleShader = {
+    name: "PlanarPuddleReflectorShader",
+    uniforms: {
+      color: { value: null },
+      tDiffuse: { value: null },
+      textureMatrix: { value: null },
+      tNormal: { value: waterNormal },
+      tMask: { value: puddleMask },
+      uTime: { value: 0 },
+      uRipplesOn: { value: 1.0 },
+      uPuddles: { value: puddleCenters },
+      uPuddleRots: { value: puddleRots },
+    },
+    vertexShader: /* glsl */ `
+      uniform mat4 textureMatrix;
+      varying vec4 vUvProj;
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPosition.xyz;
+        vUvProj = textureMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse;
+      uniform sampler2D tNormal;
+      uniform sampler2D tMask;
+      uniform float uTime;
+      uniform float uRipplesOn;
+      uniform vec4 uPuddles[4];
+      uniform float uPuddleRots[4];
+
+      varying vec4 vUvProj;
+      varying vec3 vWorldPos;
+
+      float samplePuddleMask(vec2 wp) {
+        float m = 0.0;
+        for (int i = 0; i < 4; i++) {
+          vec2 d = wp - uPuddles[i].xy;
+          float c = cos(uPuddleRots[i]);
+          float s = sin(uPuddleRots[i]);
+          vec2 rd = vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+          vec2 uv = rd / uPuddles[i].zw + 0.5;
+          if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+            m = max(m, texture2D(tMask, uv).r);
+          }
+        }
+        return m;
+      }
+
+      void main() {
+        float mask = samplePuddleMask(vWorldPos.xz);
+        if (mask < 0.02) discard;
+
+        // Dual-layer animated capillary ripple normal map
+        vec2 nUv1 = vWorldPos.xz * 0.42 + vec2(uTime * 0.032, uTime * 0.021) * uRipplesOn;
+        vec2 nUv2 = vWorldPos.xz * 0.68 - vec2(uTime * 0.022, -uTime * 0.028) * uRipplesOn;
+        vec3 n1 = texture2D(tNormal, nUv1).xyz * 2.0 - 1.0;
+        vec3 n2 = texture2D(tNormal, nUv2).xyz * 2.0 - 1.0;
+        vec3 N = normalize(vec3((n1.xy + n2.xy) * 0.16 * uRipplesOn, 1.0));
+        vec3 worldN = normalize(vec3(N.x, 1.0, N.y));
+
+        // Sample live mirrored scene with organic water ripple distortion
+        vec4 proj = vUvProj;
+        proj.xy += (n1.xy + n2.xy) * 0.042 * uRipplesOn * proj.w;
+        vec3 refl = texture2DProj(tDiffuse, proj).rgb;
+        // Softly compress ultra-bright specular peaks so reflections stay rich & filmic
+        refl = refl / (1.0 + refl * 0.28);
+
+        // Physical Schlick Fresnel (grazing camera angle -> crisp mirror; steep angle -> dark depth)
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndotv = clamp(dot(worldN, V), 0.0, 1.0);
+        float fresnel = 0.24 + 0.72 * pow(1.0 - ndotv, 3.2);
+
+        // Deep dark muddy-concrete water absorption color
+        vec3 waterTint = vec3(0.018, 0.026, 0.034);
+        vec3 finalCol = mix(waterTint, refl * 0.92, fresnel);
+
+        float alpha = smoothstep(0.03, 0.55, mask) * 0.93;
+        gl_FragColor = vec4(finalCol, alpha);
+      }
+    `,
+  };
+
+  const planarReflector = new Reflector(new THREE.PlaneGeometry(W - 1.2, D - 1.2), {
+    clipBias: 0.003,
+    textureWidth: 1024,
+    textureHeight: 1024,
+    multisample: 4,
+    shader: planarPuddleShader,
+  });
+  planarReflector.rotation.x = -Math.PI / 2;
+  planarReflector.position.y = 0.013;
+  planarReflector.material.transparent = true;
+  planarReflector.material.depthWrite = false;
+  scene.add(planarReflector);
+
+  // Default: Real-Time Planar Reflections ON (hides static fallback puddleGroup)
+  let puddlesEnabled = true;
+  let planarEnabled = true;
+  puddleGroup.visible = false;
+  planarReflector.visible = true;
+
+  const syncPuddleVisibility = () => {
+    planarReflector.visible = puddlesEnabled && planarEnabled;
+    puddleGroup.visible = puddlesEnabled && !planarEnabled;
+  };
+
+  // ── 6. Floating Atmospheric Dust Motes (Soft Circular Bokeh Sprite) ─────────
+  const dustCanvas = document.createElement("canvas");
+  dustCanvas.width = 64;
+  dustCanvas.height = 64;
+  const dctx = dustCanvas.getContext("2d");
+  const grad = dctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+  grad.addColorStop(0.0, "rgba(235, 248, 255, 1.0)");
+  grad.addColorStop(0.35, "rgba(190, 225, 245, 0.55)");
+  grad.addColorStop(1.0, "rgba(190, 225, 245, 0.0)");
+  dctx.fillStyle = grad;
+  dctx.fillRect(0, 0, 64, 64);
+  const dustTex = new THREE.CanvasTexture(dustCanvas);
+
+  const dustCount = 240;
+  const dustPos = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    dustPos[i * 3] = (Math.random() - 0.5) * (W - 2);
+    dustPos[i * 3 + 1] = 0.4 + Math.random() * 4.2;
+    dustPos[i * 3 + 2] = (Math.random() - 0.5) * (D - 2);
+  }
+  const dustGeom = new THREE.BufferGeometry();
+  dustGeom.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = new THREE.PointsMaterial({
+    color: 0xdaf0ff,
+    map: dustTex,
+    size: 0.085,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const dustPoints = new THREE.Points(dustGeom, dustMat);
+  scene.add(dustPoints);
+
+  // ── 7. Place Upgraded Blender Props (Crates, Barrels, Pallets, Debris) ──────
+  const mapPropMaterials = (obj, overrides) => {
+    obj.traverse((child) => {
+      if (!child.isMesh) return;
+      ensureUV2(child.geometry);
+      const mname = child.material?.name || "";
+      let replaced = false;
+      for (const [key, mat] of Object.entries(overrides)) {
+        if (mname.includes(key)) {
+          child.material = mat;
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) pbr.registerModelMaterial(child.material);
+      child.castShadow = true;
+      child.receiveShadow = true;
+    });
+  };
+
+  if (loadedProps.crate) {
+    const cratePlacements = [
+      { x: -8.6, z: 3.4, s: 1.15, ry: 0.15 },
+      { x: -1.6, z: -6.4, s: 1.1, ry: 0.08 },
+      { x: -0.4, z: -6.5, s: 1.05, ry: -0.12 },
+      { x: -1.0, z: -6.4, y: 1.08, s: 1.0, ry: 0.22 },
+      { x: 0.6, z: -2.4, s: 1.05, ry: 0.35 },
+      { x: 7.4, z: 4.0, s: 1.25, ry: -0.25 },
+      { x: 8.8, z: 2.8, s: 0.95, ry: 0.4 },
+    ];
+    for (const c of cratePlacements) {
+      const clone = loadedProps.crate.clone(true);
+      mapPropMaterials(clone, { CrateWood: woodMat, CrateMetal: rustMetalMat });
+      clone.scale.setScalar(c.s);
+      clone.position.set(c.x, c.y || 0, c.z);
+      clone.rotation.y = c.ry;
+      scene.add(clone);
+      if (!c.y) addCollider(c.x, c.z, c.s * 0.54, c.s * 0.54);
+    }
+  }
+
+  const registerPhotogrammetryProp = (obj) => {
+    obj.traverse((child) => {
+      if (!child.isMesh) return;
+      ensureUV2(child.geometry);
+      child.castShadow = true;
+      child.receiveShadow = true;
+      pbr.registerModelMaterial(child.material);
+    });
+  };
+
+  // Poly Haven CC0 Photogrammetry Barrels (real scanned steel drums + PBR maps!)
+  if (loadedProps.phBarrel) {
+    const barrelPlacements = [
+      { x: -6.3, z: 2.1, ry: 0.2 },
+      { x: -7.9, z: -2.4, ry: 1.1 },
+      { x: -7.2, z: -2.9, ry: 2.4 },
+      { x: 8.6, z: -1.8, ry: 0.5 },
+      { x: 9.2, z: -2.4, ry: 1.9 },
+    ];
+    for (const b of barrelPlacements) {
+      const clone = loadedProps.phBarrel.clone(true);
+      registerPhotogrammetryProp(clone);
+      clone.position.set(b.x, 0, b.z);
+      clone.rotation.y = b.ry;
+      scene.add(clone);
+      addCollider(b.x, b.z, 0.36, 0.36);
+    }
+  }
+
+  // Poly Haven CC0 Photogrammetry Wooden Supply Crates
+  if (loadedProps.phCrate) {
+    const phCratePlacements = [
+      { x: -4.1, z: -5.7, y: 0.14, s: 1.15, ry: 0.25 },
+      { x: 4.4, z: 4.1, y: 0.14, s: 1.15, ry: -0.25 },
+      { x: -5.7, z: 2.8, y: 0, s: 1.2, ry: 0.85 },
+    ];
+    for (const c of phCratePlacements) {
+      const clone = loadedProps.phCrate.clone(true);
+      registerPhotogrammetryProp(clone);
+      clone.scale.setScalar(c.s);
+      clone.position.set(c.x, c.y, c.z);
+      clone.rotation.y = c.ry;
+      scene.add(clone);
+      if (c.y === 0) addCollider(c.x, c.z, 0.45, 0.35);
+    }
+  }
+
+  // Poly Haven CC0 Yellow Wet Floor Caution Signs right beside the leaking puddles!
+  if (loadedProps.phWetSign) {
+    const signPlacements = [
+      { x: 0.4, z: 2.4, ry: 0.55 },
+      { x: -2.4, z: -2.2, ry: -0.65 },
+    ];
+    for (const s of signPlacements) {
+      const clone = loadedProps.phWetSign.clone(true);
+      registerPhotogrammetryProp(clone);
+      clone.scale.setScalar(1.15);
+      clone.position.set(s.x, 0, s.z);
+      clone.rotation.y = s.ry;
+      scene.add(clone);
+      addCollider(s.x, s.z, 0.24, 0.24);
+    }
+  }
+
+  // Poly Haven CC0 Military Ammo Boxes perched on crates
+  if (loadedProps.phAmmoBox) {
+    const ammoPlacements = [
+      { x: 0.62, y: 1.05, z: -2.42, ry: 0.7 },
+      { x: -8.55, y: 1.15, z: 3.35, ry: -0.4 },
+    ];
+    for (const a of ammoPlacements) {
+      const clone = loadedProps.phAmmoBox.clone(true);
+      registerPhotogrammetryProp(clone);
+      clone.scale.setScalar(1.45);
+      clone.position.set(a.x, a.y, a.z);
+      clone.rotation.y = a.ry;
+      scene.add(clone);
+    }
+  }
+
+  if (loadedProps.pallet) {
+    const palletPlacements = [
+      { x: -4.2, z: -5.8, ry: 0.18 },
+      { x: 4.5, z: 4.2, ry: -0.35 },
+    ];
+    for (const p of palletPlacements) {
+      const clone = loadedProps.pallet.clone(true);
+      mapPropMaterials(clone, { PalletWood: woodMat });
+      clone.position.set(p.x, 0, p.z);
+      clone.rotation.y = p.ry;
+      scene.add(clone);
+    }
+  }
+
+  // Scatter Blender floor rubble clusters around crates, columns, and puddles!
+  if (loadedProps.debris) {
+    const debrisPlacements = [
+      { x: -5.2, z: 2.6, s: 1.0, ry: 0.3 },
+      { x: -2.1, z: -4.5, s: 0.9, ry: 1.8 },
+      { x: 3.8, z: 2.8, s: 1.15, ry: -0.8 },
+      { x: 6.4, z: 2.1, s: 0.85, ry: 2.4 },
+      { x: 0.4, z: 3.2, s: 0.95, ry: 1.1 },
+      { x: 5.5, z: -5.2, s: 1.05, ry: -1.9 },
+    ];
+    for (const d of debrisPlacements) {
+      const clone = loadedProps.debris.clone(true);
+      mapPropMaterials(clone, {
+        RubbleConcrete: concreteMat,
+        ScrapMetal: rustMetalMat,
+        BrokenWood: woodMat,
+      });
+      clone.scale.setScalar(d.s);
+      clone.position.set(d.x, 0, d.z);
+      clone.rotation.y = d.ry;
+      scene.add(clone);
+    }
+  }
+
+  // ── 8. Blender Industrial Fluorescent Fixtures + Volumetric Shafts ──────────
+  const overheadLights = [];
+  const overheadShafts = [];
+  const overheadTubeMats = [];
+  const volMaterials = [];
+
+  const lampConfigs = [
+    { x: -4.0, z: -1.8, intensity: 44, color: 0xcbeaff },
+    { x: 3.2, z: -2.6, intensity: 42, color: 0xcfe9ff },
+  ];
+
+  for (const cfg of lampConfigs) {
+    const fixGroup = new THREE.Group();
+    if (loadedProps.lampFixture) {
+      const mesh = loadedProps.lampFixture.clone(true);
+      mesh.traverse((c) => {
+        if (!c.isMesh) return;
+        if (c.material?.name?.includes("LampTube")) {
+          c.material = c.material.clone();
+          overheadTubeMats.push(c.material);
+        } else {
+          pbr.registerModelMaterial(c.material);
+        }
+      });
+      fixGroup.add(mesh);
+    }
+
+    // Soft GLSL volumetric light shaft (zero hard edges!)
+    const shaftMat = createVolumetricBeamMaterial(0x9bd6f5, 0.14);
+    volMaterials.push(shaftMat);
+    const shaft = new THREE.Mesh(new THREE.ConeGeometry(2.8, 4.3, 32, 1, true), shaftMat);
+    shaft.position.y = -2.22;
+    fixGroup.add(shaft);
+    overheadShafts.push(shaft);
+
+    fixGroup.position.set(cfg.x, 4.38, cfg.z);
+    scene.add(fixGroup);
+
+    const spot = new THREE.SpotLight(cfg.color, cfg.intensity, 18, Math.PI / 2.55, 0.68, 1.45);
+    spot.position.set(cfg.x, 4.25, cfg.z);
+    spot.target.position.set(cfg.x, 0, cfg.z + 0.5);
+    spot.castShadow = true;
+    spot.shadow.mapSize.set(2048, 2048);
+    spot.shadow.bias = -0.0004;
+    spot.shadow.normalBias = 0.025;
+    scene.add(spot);
+    scene.add(spot.target);
+    overheadLights.push(spot);
+  }
+
+  // Blender Caged Industrial Emergency Bulkhead Sconce (Northeast Wall)
+  let emergencyLensMat = null;
+  if (loadedProps.emergencySconce) {
+    const sconce = loadedProps.emergencySconce.clone(true);
+    sconce.position.set(7.2, 3.55, -D / 2 + 0.22);
+    sconce.traverse((c) => {
+      if (!c.isMesh) return;
+      if (c.material?.name?.includes("SconceLens")) {
+        c.material = c.material.clone();
+        emergencyLensMat = c.material;
+      } else {
+        pbr.registerModelMaterial(c.material);
+      }
+    });
+    scene.add(sconce);
+  }
+
+  const emergencyLight = new THREE.PointLight(0xff2c1a, 19, 13, 1.6);
+  emergencyLight.position.set(7.2, 3.35, -D / 2 + 0.72);
+  scene.add(emergencyLight);
+
+  const hemiLight = new THREE.HemisphereLight(0x455d73, 0x13161b, 0.42);
+  scene.add(hemiLight);
+
+  // ── 9. Per-Frame Water, Drip, Ripple, Dust & Flicker Update ─────────────────
+  let ripplesActive = true;
+  let emergencyActive = true;
+  let overheadActive = true;
+  let fogActive = true;
+
+  function update(dt, elapsed) {
+    for (const vm of volMaterials) {
+      vm.uniforms.uTime.value = elapsed;
+    }
+
+    planarReflector.material.uniforms.uTime.value = elapsed;
+    planarReflector.material.uniforms.uRipplesOn.value = ripplesActive ? 1.0 : 0.0;
+
+    if (ripplesActive) {
+      waterNormal.offset.x = (elapsed * 0.042) % 1;
+      waterNormal.offset.y = (elapsed * 0.028) % 1;
+    }
+
+    // Gently drift atmospheric dust motes
+    if (dustPoints.visible) {
+      const pAttr = dustGeom.attributes.position;
+      for (let i = 0; i < dustCount; i++) {
+        let y = pAttr.getY(i) - dt * 0.045;
+        let x = pAttr.getX(i) + Math.sin(elapsed * 0.4 + i) * dt * 0.03;
+        if (y < 0.25) y = 4.4;
+        pAttr.setXYZ(i, x, y, pAttr.getZ(i));
+      }
+      pAttr.needsUpdate = true;
+    }
+
+    // Falling pipe droplets
+    if (dripGroup.visible) {
+      for (const d of droplets) {
+        d.vy -= 9.8 * dt;
+        d.mesh.position.y += d.vy * dt;
+        if (d.mesh.position.y <= 0.02) {
+          spawnRipple(d.mesh.position.x, d.mesh.position.z, 6.2);
+          d.mesh.position.set(
+            d.originX + (Math.random() - 0.5) * 0.10,
+            pipeY - 0.20,
+            d.originZ + (Math.random() - 0.5) * 0.10
+          );
+          d.vy = -0.6 - Math.random() * 1.4;
+        }
+      }
+    }
+
+    // Ripples
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i];
+      r.age += dt;
+      const t = r.age / r.life;
+      if (t >= 1.0) {
+        dripGroup.remove(r.mesh);
+        r.mesh.material.dispose();
+        ripples.splice(i, 1);
+      } else {
+        const s = 1.0 + t * r.maxScale;
+        r.mesh.scale.set(s, 1, s);
+        r.mesh.material.opacity = (1.0 - t) * 0.28;
+      }
+    }
+
+    // Subtle emergency bulkhead pulse
+    if (emergencyActive) {
+      const pulse = 0.78 + 0.22 * Math.sin(elapsed * 3.4);
+      emergencyLight.intensity = 18 * pulse;
+      if (emergencyLensMat) emergencyLensMat.emissiveIntensity = 2.2 + 1.1 * pulse;
+    }
+
+    // Subtle fluorescent ballast flicker
+    if (overheadActive && overheadLights[1]) {
+      const flick = Math.sin(elapsed * 47.0) > 0.965 ? 0.84 : 1.0;
+      overheadLights[1].intensity = 42 * flick;
+    }
+  }
+
+  return {
+    bounds: { halfW: W / 2 - 0.7, halfD: D / 2 - 0.7 },
+    colliders,
+    puddles,
+    spawnRipple,
+    setOverheadVisible(v) {
+      overheadActive = v;
+      for (const l of overheadLights) l.visible = v;
+      for (const m of overheadTubeMats) m.emissiveIntensity = v ? 4.2 : 0.0;
+      for (const s of overheadShafts) s.visible = v && fogActive;
+    },
+    setEmergencyVisible(v) {
+      emergencyActive = v;
+      emergencyLight.visible = v;
+      if (emergencyLensMat) emergencyLensMat.emissiveIntensity = v ? 3.0 : 0.0;
+    },
+    setFogVisible(v) {
+      fogActive = v;
+      dustPoints.visible = v;
+      for (const s of overheadShafts) s.visible = v && overheadActive;
+    },
+    setPuddlesVisible(v) {
+      puddlesEnabled = v;
+      syncPuddleVisibility();
+    },
+    setPlanarReflections(v) {
+      planarEnabled = v;
+      syncPuddleVisibility();
+    },
+    setDripsVisible(v) {
+      ripplesActive = v;
+      dripGroup.visible = v;
+    },
+    setWetnessVisible(v) {
+      wetnessGroup.visible = v;
+    },
+    setShadowsEnabled(v) {
+      for (const l of overheadLights) l.castShadow = v;
+    },
+    setTopDownCutaway(isTopDown) {
+      // Hide mid-room overhead pipe in steep Top-Down 3D so view of characters & puddles is 100% unobstructed
+      mainPipe2.visible = !isTopDown;
+      crossPipe.visible = !isTopDown;
+    },
+    update,
+  };
+}

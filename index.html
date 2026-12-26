@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D Realism Lab — Warehouse Showcase</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene-canvas"></canvas>
+
+    <!-- Full-Screen Crimson Damage Vignette & Directional Hit Flash -->
+    <div id="damage-vignette"></div>
+    <div id="damage-banner" class="hidden">HIT TAKEN!</div>
+    <div id="hitmarker" class="hidden"></div>
+
+    <!-- Top-Left Title & Quick Presets -->
+    <div id="hud-top-left">
+      <div class="brand">
+        <span class="dot"></span>
+        <div>
+          <h1>WAREHOUSE REALISM LAB</h1>
+          <p>Three.js PBR · Online Animated GLBs · Poly Haven HDRI · Rust Baker</p>
+        </div>
+      </div>
+      <div class="preset-row">
+        <button class="preset-btn active" data-preset="full">Full Realism</button>
+        <button class="preset-btn" data-preset="ps2">Flat / Legacy</button>
+        <button class="preset-btn" data-preset="clay">Clay / Greybox</button>
+        <button class="preset-btn ghost" id="btn-concept">Concept Art</button>
+        <button class="preset-btn" id="btn-audio" title="Toggle Combat Audio">SFX: ON</button>
+        <a class="preset-btn" href="/docs.html" target="_blank" style="text-decoration: none">Docs ↗</a>
+      </div>
+
+      <div class="preset-row" id="camera-row">
+        <button class="preset-btn active" data-cam="topdown">Top-Down 3D</button>
+        <button class="preset-btn" data-cam="iso">Isometric 3/4</button>
+        <button class="preset-btn" data-cam="orbit">Orbit Inspect</button>
+      </div>
+
+      <!-- Compact Tactical Health & Combat Status Strip -->
+      <div id="combat-hud">
+        <div class="hp-row">
+          <span class="hp-label">OPERATOR HP</span>
+          <span id="hp-value">100 / 100</span>
+        </div>
+        <div class="hp-bar-track">
+          <div id="hp-bar-fill" style="width: 100%"></div>
+          <div id="hp-bar-trail" style="width: 100%"></div>
+        </div>
+        <div class="combat-meta">
+          <span>WAVE <strong id="wave-num">1</strong></span>
+          <span>SWARM <strong id="swarm-count">0</strong></span>
+          <span>KILLS <strong id="kill-count">0</strong></span>
+          <span class="fps-pill" id="fps-readout">60 FPS</span>
+        </div>
+        <div class="combat-meta">
+          <span id="status-pill" class="status-ok">COMBAT READY</span>
+          <span class="archetype-hint">Shambler · Runner · Brute</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom-Left Controls & Live Vocabulary Card -->
+    <div id="hud-bottom-left">
+      <div id="vocab-card">
+        <div class="vocab-header">
+          <span class="vocab-badge">VOCABULARY INSPECTOR</span>
+          <span id="vocab-term">Physically Based Rendering (PBR)</span>
+        </div>
+        <p id="vocab-casual" class="vocab-casual">
+          Hover or toggle any setting on the right to see what it means in plain English, Game Dev, and Blender.
+        </p>
+        <div class="vocab-grid">
+          <div>
+            <span class="vocab-sub">GAME DEV / THREE.JS</span>
+            <p id="vocab-gamedev">Simulates how light physically reflects off surfaces using Albedo, Normal, Roughness, Metallic, and AO maps.</p>
+          </div>
+          <div>
+            <span class="vocab-sub">IN BLENDER</span>
+            <p id="vocab-blender">Principled BSDF shader node with Image Textures (sRGB for Base Color, Non-Color for data maps).</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-bar">
+        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>Shift</kbd> Sprint</span>
+        <span><kbd>Space</kbd> Dodge</span>
+        <span><kbd>Mouse</kbd> Aim</span>
+        <span><kbd>Hold Click</kbd> Fire</span>
+        <span><kbd>F</kbd> Flashlight</span>
+        <span><kbd>C</kbd> <span id="cam-mode-label">Cam: Top-Down 3D</span></span>
+        <span><kbd>Scroll</kbd> / <kbd>-</kbd><kbd>+</kbd> Zoom</span>
+      </div>
+    </div>
+
+    <!-- Right Collapsible Realism Lab Panel -->
+    <aside id="realism-panel">
+      <div class="panel-header">
+        <span>REALISM CONTROLS</span>
+        <button id="btn-collapse" title="Collapse Panel">−</button>
+      </div>
+      <div id="panel-body">
+        <section class="group">
+          <h3>PBR Texture Maps</h3>
+          <label class="toggle" data-vocab="scanned">
+            <input type="checkbox" id="opt-scanned" checked />
+            <span>2K Scanned Textures (Poly Haven)</span>
+          </label>
+          <label class="toggle" data-vocab="albedo">
+            <input type="checkbox" id="opt-albedo" checked />
+            <span>Albedo / Base Color</span>
+          </label>
+          <label class="toggle" data-vocab="normal">
+            <input type="checkbox" id="opt-normal" checked />
+            <span>Normal Maps (Micro-Relief)</span>
+          </label>
+          <label class="toggle" data-vocab="roughness">
+            <input type="checkbox" id="opt-roughness" checked />
+            <span>Roughness Maps (Wet/Matte)</span>
+          </label>
+          <label class="toggle" data-vocab="metallic">
+            <input type="checkbox" id="opt-metallic" checked />
+            <span>Metallic Maps (Steel/Rust)</span>
+          </label>
+          <label class="toggle" data-vocab="ao">
+            <input type="checkbox" id="opt-ao" checked />
+            <span>Ambient Occlusion (AO)</span>
+          </label>
+        </section>
+
+        <section class="group">
+          <h3>Lighting & Shadows</h3>
+          <label class="toggle" data-vocab="shadows">
+            <input type="checkbox" id="opt-shadows" checked />
+            <span>Dynamic Soft Shadows (PCF)</span>
+          </label>
+          <label class="toggle" data-vocab="ibl">
+            <input type="checkbox" id="opt-ibl" checked />
+            <span>IBL / Environment Reflections</span>
+          </label>
+          <label class="toggle" data-vocab="overhead">
+            <input type="checkbox" id="opt-overhead" checked />
+            <span>Overhead Warehouse Lamps</span>
+          </label>
+          <label class="toggle" data-vocab="flashlight">
+            <input type="checkbox" id="opt-flashlight" checked />
+            <span>Tactical Flashlight + Cone</span>
+          </label>
+          <label class="toggle" data-vocab="emergency">
+            <input type="checkbox" id="opt-emergency" checked />
+            <span>Red Emergency Beacon</span>
+          </label>
+          <label class="toggle" data-vocab="fog">
+            <input type="checkbox" id="opt-fog" checked />
+            <span>Atmospheric Fog / Haze</span>
+          </label>
+        </section>
+
+        <section class="group">
+          <h3>Water Leaks & Puddles</h3>
+          <label class="toggle" data-vocab="puddles">
+            <input type="checkbox" id="opt-puddles" checked />
+            <span>Reflective Water Puddles</span>
+          </label>
+          <label class="toggle" data-vocab="planarReflect">
+            <input type="checkbox" id="opt-planarReflect" checked />
+            <span>Real-Time Planar Reflections</span>
+          </label>
+          <label class="toggle" data-vocab="drips">
+            <input type="checkbox" id="opt-drips" checked />
+            <span>Pipe Leaks & Animated Ripples</span>
+          </label>
+          <label class="toggle" data-vocab="wetness">
+            <input type="checkbox" id="opt-wetness" checked />
+            <span>Wet Concrete Darkening</span>
+          </label>
+        </section>
+
+        <section class="group">
+          <h3>Post-Processing & Scene</h3>
+          <label class="toggle" data-vocab="gtao">
+            <input type="checkbox" id="opt-gtao" checked />
+            <span>Screen-Space AO (GTAO)</span>
+          </label>
+          <label class="toggle" data-vocab="tonemapping">
+            <input type="checkbox" id="opt-tonemapping" checked />
+            <span>ACES Filmic Tone Mapping</span>
+          </label>
+          <label class="toggle" data-vocab="bloom">
+            <input type="checkbox" id="opt-bloom" checked />
+            <span>Emissive Bloom Glow</span>
+          </label>
+          <label class="toggle" data-vocab="zombieAI">
+            <input type="checkbox" id="opt-zombieAI" checked />
+            <span>Swarm AI (Boids + Waves)</span>
+          </label>
+          <div class="anim-chip-row" id="swarm-action-bar">
+            <button class="anim-chip accent" id="btn-spawn-swarm">+5 Swarm</button>
+            <button class="anim-chip" id="btn-reset-wave">Reset Wave 1</button>
+          </div>
+          <div class="anim-chip-row" id="zombie-anim-bar">
+            <button class="anim-chip" data-zanim="Shamble">Shamble</button>
+            <button class="anim-chip" data-zanim="Walk">Walk</button>
+            <button class="anim-chip" data-zanim="Attack">Attack</button>
+            <button class="anim-chip" data-zanim="Hit">Hit</button>
+            <button class="anim-chip" data-zanim="Fall">Fall</button>
+          </div>
+          <div class="slider-row" data-vocab="normalScale">
+            <div class="slider-label">
+              <span>Normal Strength</span>
+              <span id="val-normalScale">1.2</span>
+            </div>
+            <input type="range" id="opt-normalScale" min="0" max="2.5" step="0.1" value="1.2" />
+          </div>
+          <div class="slider-row" data-vocab="exposure">
+            <div class="slider-label">
+              <span>Exposure</span>
+              <span id="val-exposure">1.05</span>
+            </div>
+            <input type="range" id="opt-exposure" min="0.4" max="2.2" step="0.05" value="1.05" />
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Concept Art Modal -->
+    <div id="concept-modal" class="hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <span>TOP-DOWN 3D CONCEPT ART TARGET</span>
+          <button id="btn-close-concept">✕</button>
+        </div>
+        <img src="/concept-topdown.jpg" alt="Top-down 3D warehouse concept art" />
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

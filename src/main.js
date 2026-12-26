@@ -1,0 +1,1586 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+
+import { PBRMaterialRegistry, loadWaterAssets } from "./textures.js";
+import {
+  buildWarehouse,
+  buildWarehouseEnvMap,
+  createVolumetricBeamMaterial,
+} from "./warehouse.js";
+import { ZombieSwarmManager, MAX_SWARM_POOL } from "./swarm.js";
+import { VOCABULARY } from "./vocab.js";
+import { sound } from "./audio.js";
+
+// ─── Analytical 2-Bone Arm IK Solver (World-Space Delta Quaternions) ─────────
+const _vA = new THREE.Vector3();
+const _vB = new THREE.Vector3();
+const _vC = new THREE.Vector3();
+const _vDir = new THREE.Vector3();
+const _vPole = new THREE.Vector3();
+const _vBDes = new THREE.Vector3();
+const _vCur = new THREE.Vector3();
+const _vTar = new THREE.Vector3();
+const _qDelta = new THREE.Quaternion();
+const _qParent = new THREE.Quaternion();
+const _qParentInv = new THREE.Quaternion();
+const _qLocalDelta = new THREE.Quaternion();
+
+function applyWorldDeltaToBone(bone, worldDeltaQuat) {
+  bone.parent.getWorldQuaternion(_qParent);
+  _qParentInv.copy(_qParent).invert();
+  _qLocalDelta.copy(_qParentInv).multiply(worldDeltaQuat).multiply(_qParent);
+  bone.quaternion.premultiply(_qLocalDelta);
+  bone.updateMatrixWorld(true);
+}
+
+function solveTwoBoneIK(upperBone, lowerBone, handBone, targetWorld, poleWorld) {
+  if (!upperBone || !lowerBone || !handBone) return;
+
+  upperBone.getWorldPosition(_vA);
+  lowerBone.getWorldPosition(_vB);
+  handBone.getWorldPosition(_vC);
+
+  const l1 = _vA.distanceTo(_vB);
+  const l2 = _vB.distanceTo(_vC);
+  if (l1 < 0.001 || l2 < 0.001) return;
+
+  const rawDist = _vA.distanceTo(targetWorld);
+  const d = THREE.MathUtils.clamp(rawDist, Math.abs(l1 - l2) + 0.015, l1 + l2 - 0.008);
+
+  const cosA = THREE.MathUtils.clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
+  const angleA = Math.acos(cosA);
+
+  _vDir.copy(targetWorld).sub(_vA).normalize();
+  _vPole.copy(poleWorld).sub(_vA);
+  _vPole.addScaledVector(_vDir, -_vPole.dot(_vDir));
+  if (_vPole.lengthSq() < 1e-6) _vPole.set(0, -1, 0);
+  else _vPole.normalize();
+
+  _vBDes
+    .copy(_vA)
+    .addScaledVector(_vDir, l1 * Math.cos(angleA))
+    .addScaledVector(_vPole, l1 * Math.sin(angleA));
+
+  _vCur.copy(_vB).sub(_vA).normalize();
+  _vTar.copy(_vBDes).sub(_vA).normalize();
+  _qDelta.setFromUnitVectors(_vCur, _vTar);
+  applyWorldDeltaToBone(upperBone, _qDelta);
+
+  lowerBone.getWorldPosition(_vB);
+  handBone.getWorldPosition(_vC);
+  _vCur.copy(_vC).sub(_vB).normalize();
+  _vTar.copy(targetWorld).sub(_vB).normalize();
+  _qDelta.setFromUnitVectors(_vCur, _vTar);
+  applyWorldDeltaToBone(lowerBone, _qDelta);
+}
+
+function createBloodDecalTexture() {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, 128, 128);
+  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 46);
+  g.addColorStop(0, "rgba(75, 4, 6, 0.92)");
+  g.addColorStop(0.55, "rgba(55, 3, 5, 0.72)");
+  g.addColorStop(1, "rgba(40, 2, 4, 0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(64, 64, 46, 0, Math.PI * 2);
+  ctx.fill();
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + (i % 3) * 0.25;
+    const dist = 24 + (i * 19) % 32;
+    const r = 3 + (i * 7) % 8;
+    ctx.fillStyle = "rgba(65, 4, 6, 0.78)";
+    ctx.beginPath();
+    ctx.arc(64 + Math.cos(a) * dist, 64 + Math.sin(a) * dist, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// ─── Renderer & Scene Setup ──────────────────────────────────────────────────
+const canvas = document.getElementById("scene-canvas");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x080b0e);
+const sceneFog = new THREE.FogExp2(0x0a0e13, 0.017);
+scene.fog = sceneFog;
+
+let envMap = buildWarehouseEnvMap(renderer);
+scene.environment = envMap;
+scene.environmentIntensity = 0.55;
+
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 120);
+camera.position.set(-1.5, 16.8, 4.4);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.07;
+orbit.maxPolarAngle = Math.PI / 2 - 0.06;
+orbit.minDistance = 2.0;
+orbit.maxDistance = 36;
+orbit.target.set(0.0, 0.9, -0.2);
+orbit.enabled = false;
+
+let cameraMode = "topdown";
+let topDownZoom = 16.8;
+
+// Post-processing Pipeline
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+
+const gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+gtaoPass.output = GTAOPass.OUTPUT.Default;
+gtaoPass.updateGtaoMaterial({
+  radius: 0.42,
+  distanceExponent: 1.6,
+  thickness: 0.85,
+  scale: 1.15,
+  samples: 12,
+});
+gtaoPass.blendIntensity = 0.78;
+composer.addPass(gtaoPass);
+
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.26,
+  0.40,
+  1.35
+);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+// ─── Realism State ───────────────────────────────────────────────────────────
+const state = {
+  scanned: true,
+  albedo: true,
+  normal: true,
+  roughness: true,
+  metallic: true,
+  ao: true,
+  shadows: true,
+  ibl: true,
+  overhead: true,
+  flashlight: true,
+  emergency: true,
+  fog: true,
+  puddles: true,
+  planarReflect: true,
+  drips: true,
+  wetness: true,
+  gtao: true,
+  tonemapping: true,
+  bloom: true,
+  zombieAI: true,
+  normalScale: 1.2,
+  exposure: 1.05,
+};
+
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+const pbr = new PBRMaterialRegistry(maxAniso);
+const { waterNormal, puddleMask } = loadWaterAssets(maxAniso);
+const gltfLoader = new GLTFLoader();
+const rgbeLoader = new RGBELoader();
+
+const loadGLB = (url) =>
+  new Promise((resolve, reject) => gltfLoader.load(url, resolve, undefined, reject));
+const loadHDR = (url) =>
+  new Promise((resolve, reject) => rgbeLoader.load(url, resolve, undefined, reject));
+
+async function init() {
+  const [
+    hdrTex,
+    soldierGLTF,
+    zombieGLTF,
+    gunGLTF,
+    crateGLTF,
+    palletGLTF,
+    lampGLTF,
+    valveGLTF,
+    sconceGLTF,
+    debrisGLTF,
+    phBarrelGLTF,
+    phCrateGLTF,
+    phWetSignGLTF,
+    phAmmoGLTF,
+  ] = await Promise.all([
+    loadHDR("/textures/hdri/warehouse.hdr").catch(() => null),
+    loadGLB("/models/soldier_online.glb"),
+    loadGLB("/models/zombie_online.glb"),
+    loadGLB("/models/gun_online.glb"),
+    loadGLB("/models/crate.glb"),
+    loadGLB("/models/pallet.glb"),
+    loadGLB("/models/lamp_fixture.glb"),
+    loadGLB("/models/pipe_valve.glb"),
+    loadGLB("/models/emergency_sconce.glb"),
+    loadGLB("/models/debris.glb"),
+    loadGLB("/models/ph_barrel.glb"),
+    loadGLB("/models/ph_crate.glb"),
+    loadGLB("/models/ph_wet_sign.glb"),
+    loadGLB("/models/ph_ammo_box.glb"),
+  ]);
+
+  if (hdrTex) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    envMap = pmrem.fromEquirectangular(hdrTex).texture;
+    hdrTex.dispose();
+    pmrem.dispose();
+    scene.environment = state.ibl ? envMap : null;
+  }
+
+  const warehouse = buildWarehouse({
+    scene,
+    pbr,
+    waterNormal,
+    puddleMask,
+    loadedProps: {
+      crate: crateGLTF.scene,
+      pallet: palletGLTF.scene,
+      lampFixture: lampGLTF.scene,
+      pipeValve: valveGLTF.scene,
+      emergencySconce: sconceGLTF.scene,
+      debris: debrisGLTF.scene,
+      phBarrel: phBarrelGLTF.scene,
+      phCrate: phCrateGLTF.scene,
+      phWetSign: phWetSignGLTF.scene,
+      phAmmoBox: phAmmoGLTF.scene,
+    },
+  });
+
+  // Smooth Circle-vs-AABB collision (shared by Soldier AND entire Zombie Swarm!)
+  function resolveMovement(pos, dx, dz, radius = 0.42) {
+    let nx = THREE.MathUtils.clamp(pos.x + dx, -warehouse.bounds.halfW, warehouse.bounds.halfW);
+    let nz = THREE.MathUtils.clamp(pos.z + dz, -warehouse.bounds.halfD, warehouse.bounds.halfD);
+
+    for (const c of warehouse.colliders) {
+      const closestX = THREE.MathUtils.clamp(nx, c.minX, c.maxX);
+      const closestZ = THREE.MathUtils.clamp(nz, c.minZ, c.maxZ);
+      const diffX = nx - closestX;
+      const diffZ = nz - closestZ;
+      const distSq = diffX * diffX + diffZ * diffZ;
+      if (distSq < radius * radius) {
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          nx += (diffX / dist) * push;
+          nz += (diffZ / dist) * push;
+        } else {
+          const penLeft = nx + radius - c.minX;
+          const penRight = c.maxX - (nx - radius);
+          const penTop = nz + radius - c.minZ;
+          const penBot = c.maxZ - (nz - radius);
+          const minPen = Math.min(penLeft, penRight, penTop, penBot);
+          if (minPen === penLeft) nx -= penLeft;
+          else if (minPen === penRight) nx += penRight;
+          else if (minPen === penTop) nz -= penTop;
+          else nz += penBot;
+        }
+      }
+    }
+    pos.x = nx;
+    pos.z = nz;
+  }
+
+  // ─── 1. Online Skinned Soldier + Two-Handed 2-Bone IK Rifle Stance ─────────
+  const operator = new THREE.Group();
+  operator.position.set(-3.4, 0, 1.5);
+  operator.rotation.y = Math.PI * 0.65;
+  scene.add(operator);
+
+  const soldierMaterials = [];
+  const soldierModel = soldierGLTF.scene;
+  soldierModel.rotation.y = Math.PI;
+  soldierModel.scale.setScalar(1.06);
+  soldierModel.traverse((c) => {
+    if (c.isMesh) {
+      c.castShadow = true;
+      c.receiveShadow = true;
+      c.frustumCulled = false;
+      pbr.registerModelMaterial(c.material);
+      if (c.material?.emissive) soldierMaterials.push(c.material);
+    }
+  });
+  operator.add(soldierModel);
+
+  const bSpine        = soldierModel.getObjectByName("mixamorigSpine");
+  const bSpine1       = soldierModel.getObjectByName("mixamorigSpine1");
+  const bSpine2       = soldierModel.getObjectByName("mixamorigSpine2");
+  const bHead         = soldierModel.getObjectByName("mixamorigHead");
+  const bRightArm     = soldierModel.getObjectByName("mixamorigRightArm");
+  const bRightForeArm = soldierModel.getObjectByName("mixamorigRightForeArm");
+  const bRightHand    = soldierModel.getObjectByName("mixamorigRightHand");
+  const bLeftArm      = soldierModel.getObjectByName("mixamorigLeftArm");
+  const bLeftForeArm  = soldierModel.getObjectByName("mixamorigLeftForeArm");
+  const bLeftHand     = soldierModel.getObjectByName("mixamorigLeftHand");
+
+  const rifleBasePos = new THREE.Vector3(-0.14, 1.32, 0.40);
+  const rifle = gunGLTF.scene;
+  rifle.scale.setScalar(0.84);
+  rifle.position.copy(rifleBasePos);
+  rifle.traverse((c) => {
+    if (c.isMesh) {
+      c.castShadow = true;
+      c.receiveShadow = true;
+      pbr.registerModelMaterial(c.material);
+    }
+  });
+  operator.add(rifle);
+
+  const rightGripAnchor = new THREE.Object3D();
+  rightGripAnchor.position.set(0.0, -0.09, -0.12);
+  rifle.add(rightGripAnchor);
+
+  const leftGripAnchor = new THREE.Object3D();
+  leftGripAnchor.position.set(0.03, -0.04, 0.24);
+  rifle.add(leftGripAnchor);
+
+  const muzzleAnchor = new THREE.Object3D();
+  muzzleAnchor.position.set(0.0, 0.05, 0.56);
+  rifle.add(muzzleAnchor);
+
+  const ejectAnchor = new THREE.Object3D();
+  ejectAnchor.position.set(-0.07, 0.06, 0.05);
+  rifle.add(ejectAnchor);
+
+  const rightPoleAnchor = new THREE.Object3D();
+  rightPoleAnchor.position.set(-0.58, 1.02, 0.05);
+  operator.add(rightPoleAnchor);
+
+  const leftPoleAnchor = new THREE.Object3D();
+  leftPoleAnchor.position.set(0.45, 0.96, 0.28);
+  operator.add(leftPoleAnchor);
+
+  const opMixer = new THREE.AnimationMixer(soldierModel);
+  const opActions = {};
+  for (const clip of soldierGLTF.animations) {
+    opActions[clip.name] = opMixer.clipAction(clip);
+  }
+  let currentOpAnim = "Idle";
+  if (opActions.Idle) opActions.Idle.play();
+
+  const setOperatorAnim = (name, fadeSec = 0.16) => {
+    if (currentOpAnim === name || !opActions[name]) return;
+    const prev = opActions[currentOpAnim];
+    const next = opActions[name];
+    next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+    if (prev) prev.crossFadeTo(next, fadeSec, false);
+    currentOpAnim = name;
+  };
+
+  // Weapon-Mounted Tactical Flashlight + GLSL Volumetric Beam
+  const flashLight = new THREE.SpotLight(0xeef7ff, 54, 22, Math.PI / 5.4, 0.62, 1.45);
+  flashLight.position.set(0.04, 0.05, 0.45);
+  flashLight.castShadow = true;
+  flashLight.shadow.mapSize.set(2048, 2048);
+  flashLight.shadow.bias = -0.00035;
+  flashLight.shadow.normalBias = 0.02;
+
+  const flashTarget = new THREE.Object3D();
+  flashTarget.position.set(0.0, -0.68, 9.2);
+  rifle.add(flashLight);
+  rifle.add(flashTarget);
+  flashLight.target = flashTarget;
+
+  const beamLen = 7.4;
+  const beamGeom = new THREE.ConeGeometry(1.75, beamLen, 36, 1, true);
+  beamGeom.translate(0, -beamLen / 2, 0);
+  beamGeom.rotateX(-Math.PI / 2);
+  const beamMat = createVolumetricBeamMaterial(0xcbeaff, 0.22);
+  const flashBeam = new THREE.Mesh(beamGeom, beamMat);
+  flashBeam.position.set(0.04, 0.05, 0.48);
+  flashBeam.rotation.x = 0.07;
+  rifle.add(flashBeam);
+
+  // Dynamic World-Space Laser Sight
+  const laserPositions = new Float32Array(6);
+  const laserGeom = new THREE.BufferGeometry();
+  laserGeom.setAttribute("position", new THREE.BufferAttribute(laserPositions, 3));
+  const laserLine = new THREE.Line(
+    laserGeom,
+    new THREE.LineBasicMaterial({ color: 0xff2b2b, transparent: true, opacity: 0.72 })
+  );
+  laserLine.frustumCulled = false;
+  scene.add(laserLine);
+
+  // 3D Muzzle Flash Star + Lights
+  const flashStarGroup = new THREE.Group();
+  const flashStarMat = new THREE.MeshBasicMaterial({
+    color: 0xffd27a,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  for (let i = 0; i < 3; i++) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), flashStarMat);
+    p.rotation.z = (i * Math.PI) / 3;
+    flashStarGroup.add(p);
+  }
+  flashStarGroup.position.set(0.0, 0.05, 0.62);
+  flashStarGroup.visible = false;
+  rifle.add(flashStarGroup);
+
+  const muzzleLight = new THREE.PointLight(0xffb44c, 0, 12, 1.7);
+  muzzleLight.position.set(0.0, 0.06, 0.66);
+  rifle.add(muzzleLight);
+
+  const impactLight = new THREE.PointLight(0xffb44c, 0, 6.5, 2.0);
+  scene.add(impactLight);
+  let impactLightTimer = 0;
+
+  // 3D Tactical Floor Aim Reticle
+  const reticleGroup = new THREE.Group();
+  const reticleMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const reticleRing = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.295, 32), reticleMat);
+  reticleRing.rotation.x = -Math.PI / 2;
+  const reticleDot = new THREE.Mesh(new THREE.CircleGeometry(0.055, 16), reticleMat);
+  reticleDot.rotation.x = -Math.PI / 2;
+  reticleGroup.add(reticleRing, reticleDot);
+  reticleGroup.position.set(2.5, 0.025, -2.0);
+  scene.add(reticleGroup);
+
+  // ─── 2. Player Combat, HUD & Wave Callbacks ────────────────────────────────
+  let playerHP = 100;
+  const playerMaxHP = 100;
+  let timeSincePlayerHit = 99;
+  let playerHurtFlash = 0;
+  let playerDamageBannerTimer = 0;
+  let playerArmorFlash = 0;
+  let playerFlinchTimer = 0;
+  let playerFlinchSide = 1;
+  let playerDownedTimer = 0;
+  let playerInvulnTimer = 0;
+  const opVel = new THREE.Vector3();
+  const opKnockVel = new THREE.Vector3();
+  const dodgeDir = new THREE.Vector3();
+  let dodgeTimer = 0;
+  let dodgeCooldown = 0;
+
+  let muzzleTimer = 0;
+  let rifleRecoil = 0;
+  let camShake = 0;
+  const camKick = new THREE.Vector3();
+  let hitstopTimer = 0;
+  let fireCooldown = 0;
+  let isPointerDown = false;
+  let hitmarkerTimer = 0;
+  let lastMouseScreenX = window.innerWidth * 0.5;
+  let lastMouseScreenY = window.innerHeight * 0.5;
+
+  const domVignette = document.getElementById("damage-vignette");
+  const domBanner = document.getElementById("damage-banner");
+  const domHitmarker = document.getElementById("hitmarker");
+  const domCombatHud = document.getElementById("combat-hud");
+  const domHpValue = document.getElementById("hp-value");
+  const domHpFill = document.getElementById("hp-bar-fill");
+  const domHpTrail = document.getElementById("hp-bar-trail");
+  const domWaveNum = document.getElementById("wave-num");
+  const domSwarmCount = document.getElementById("swarm-count");
+  const domKillCount = document.getElementById("kill-count");
+  const domFps = document.getElementById("fps-readout");
+  const domStatusPill = document.getElementById("status-pill");
+
+  let swarm = null;
+
+  const updatePlayerHUD = () => {
+    const pct = Math.max(0, Math.min(100, (playerHP / playerMaxHP) * 100));
+    domHpValue.textContent = `${Math.ceil(playerHP)} / ${playerMaxHP}`;
+    domHpFill.style.width = `${pct}%`;
+    domHpTrail.style.width = `${pct}%`;
+    domHpFill.classList.toggle("mid", pct <= 60 && pct > 30);
+    domHpFill.classList.toggle("low", pct <= 30);
+    if (swarm) {
+      domWaveNum.textContent = String(swarm.wave);
+      domSwarmCount.textContent = `${swarm.getActiveAliveCount()}/${MAX_SWARM_POOL}`;
+      domKillCount.textContent = String(swarm.totalKills);
+    }
+  };
+
+  function showBanner(text, duration, isWave = false) {
+    domBanner.textContent = text;
+    domBanner.classList.toggle("wave", isWave);
+    domBanner.classList.remove("hidden");
+    playerDamageBannerTimer = duration;
+  }
+
+  function damagePlayer(amount, fromPos) {
+    if (dodgeTimer > 0 || playerDownedTimer > 0 || playerInvulnTimer > 0) return;
+    playerHP = Math.max(0, playerHP - amount);
+    timeSincePlayerHit = 0;
+    playerHurtFlash = 1.0;
+    playerArmorFlash = 0.24;
+    playerFlinchTimer = 0.38;
+    playerFlinchSide = Math.random() < 0.5 ? 1 : -1;
+    hitstopTimer = 0.04;
+    camShake = 0.34;
+    sound.playPlayerHurt();
+
+    const away = operator.position.clone().sub(fromPos);
+    away.y = 0;
+    if (away.lengthSq() < 0.001) away.set(0, 0, 1);
+    away.normalize();
+    opKnockVel.copy(away).multiplyScalar(6.2);
+    camKick.copy(away).multiplyScalar(0.55);
+
+    spawnImpactBurst(
+      new THREE.Vector3(operator.position.x, 1.2, operator.position.z),
+      true,
+      away
+    );
+
+    domCombatHud.classList.add("hurt");
+    domStatusPill.className = "status-hurt";
+    if (playerHP <= 0) {
+      playerDownedTimer = 2.0;
+      domStatusPill.textContent = "CRITICAL";
+      showBanner("DOWNED — RECOVERING...", 2.0, false);
+    } else {
+      domStatusPill.textContent = playerHP <= 35 ? "LOW HEALTH" : "UNDER ATTACK";
+      showBanner(`CLAW HIT! -${amount} HP`, 0.72, false);
+    }
+    updatePlayerHUD();
+  }
+
+  // ─── 3. Initialize Pre-Allocated 16-Zombie Pooled Swarm Engine ─────────────
+  swarm = new ZombieSwarmManager({
+    scene,
+    zombieGLTF,
+    pbr,
+    warehouse,
+    resolveMovement,
+    onPlayerHit: damagePlayer,
+    onWaveChange: (waveNum, cleared) => {
+      if (cleared) {
+        playerHP = Math.min(playerMaxHP, playerHP + 35);
+        showBanner(`WAVE ${waveNum} CLEARED! +35 HP`, 2.0, true);
+      } else if (waveNum > 1) {
+        showBanner(`WAVE ${waveNum} INCOMING!`, 1.8, true);
+      }
+      updatePlayerHUD();
+    },
+  });
+
+  const syncAnimChips = () => {
+    document.querySelectorAll(".anim-chip[data-zanim]").forEach((b) => {
+      b.classList.toggle("active", swarm.manualPreview && b.dataset.zanim === swarm.previewClip);
+    });
+  };
+  syncAnimChips();
+
+  document.querySelectorAll(".anim-chip[data-zanim]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const clipName = btn.dataset.zanim;
+      state.zombieAI = false;
+      document.getElementById("opt-zombieAI").checked = false;
+      swarm.setManualPreview(clipName);
+      syncAnimChips();
+    });
+  });
+
+  document.getElementById("btn-spawn-swarm").addEventListener("click", () => {
+    const added = swarm.spawnExtraSwarm(5, operator.position);
+    if (added > 0) showBanner(`+${added} SWARM SPAWNED!`, 1.1, true);
+    updatePlayerHUD();
+  });
+
+  document.getElementById("btn-reset-wave").addEventListener("click", () => {
+    playerHP = playerMaxHP;
+    playerDownedTimer = 0;
+    playerInvulnTimer = 0;
+    state.zombieAI = true;
+    document.getElementById("opt-zombieAI").checked = true;
+    domCombatHud.classList.remove("hurt");
+    domStatusPill.className = "status-ok";
+    domStatusPill.textContent = "COMBAT READY";
+    clearBloodDecals();
+    swarm.resetToWave1(operator.position);
+    syncAnimChips();
+    showBanner("WAVE 1 RESET", 1.1, true);
+    updatePlayerHUD();
+  });
+
+  // ─── 4. Physical Ballistics: Shell Casings, Blood Decals, Particles & Ray ──
+  const impactParticles = [];
+  const particleGeom = new THREE.BoxGeometry(0.042, 0.042, 0.042);
+  const MAX_PARTICLES = 120;
+
+  const shellCasings = [];
+  const shellGeom = new THREE.CylinderGeometry(0.008, 0.008, 0.036, 8);
+  shellGeom.rotateZ(Math.PI / 2);
+  const shellMat = new THREE.MeshStandardMaterial({
+    color: 0xd9a84e,
+    roughness: 0.28,
+    metalness: 0.92,
+  });
+  const MAX_SHELLS = 36;
+
+  const bloodDecalTex = createBloodDecalTexture();
+  const bloodDecalGeom = new THREE.PlaneGeometry(1.15, 1.15);
+  bloodDecalGeom.rotateX(-Math.PI / 2);
+  const bloodDecals = [];
+
+  function clearBloodDecals() {
+    while (bloodDecals.length > 0) {
+      const m = bloodDecals.shift();
+      scene.remove(m);
+      m.material.dispose();
+    }
+  }
+
+  function spawnBloodDecal(x, z, scale = 1.0) {
+    const mat = new THREE.MeshStandardMaterial({
+      map: bloodDecalTex,
+      roughness: 0.16,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const m = new THREE.Mesh(bloodDecalGeom, mat);
+    m.position.set(x, 0.015, z);
+    m.rotation.y = Math.random() * Math.PI * 2;
+    m.scale.setScalar(scale * (0.75 + Math.random() * 0.45));
+    m.visible = state.albedo;
+    scene.add(m);
+    bloodDecals.push(m);
+    if (bloodDecals.length > 22) {
+      const old = bloodDecals.shift();
+      scene.remove(old);
+      old.material.dispose();
+    }
+  }
+
+  function spawnShellCasing() {
+    if (shellCasings.length >= MAX_SHELLS) {
+      const old = shellCasings.shift();
+      scene.remove(old.mesh);
+    }
+    const pos = new THREE.Vector3();
+    ejectAnchor.getWorldPosition(pos);
+    const rightDir = new THREE.Vector3(-1, 0, 0).applyQuaternion(operator.quaternion).normalize();
+    const mesh = new THREE.Mesh(shellGeom, shellMat);
+    mesh.position.copy(pos);
+    mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    scene.add(mesh);
+
+    const vel = rightDir
+      .multiplyScalar(1.8 + Math.random() * 1.1)
+      .add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.5 + Math.random() * 0.8, (Math.random() - 0.5) * 0.6));
+    shellCasings.push({
+      mesh,
+      vel,
+      spin: new THREE.Vector3(14 + Math.random() * 12, 10 + Math.random() * 10, 12),
+      age: 0,
+      life: 2.2,
+    });
+  }
+
+  function spawnImpactBurst(pos, isBlood, dirHint = null) {
+    const count = isBlood ? 16 : 10;
+    const color = isBlood ? 0xa31012 : 0xffc857;
+    for (let i = 0; i < count; i++) {
+      if (impactParticles.length >= MAX_PARTICLES) {
+        const old = impactParticles.shift();
+        scene.remove(old.mesh);
+        old.mesh.material.dispose();
+      }
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.96,
+      });
+      const m = new THREE.Mesh(particleGeom, mat);
+      m.position.copy(pos);
+      m.scale.setScalar(isBlood ? 0.7 + Math.random() * 1.0 : 0.6 + Math.random() * 0.7);
+      const speed = isBlood ? 2.4 + Math.random() * 3.8 : 2.8 + Math.random() * 3.6;
+      const angle = Math.random() * Math.PI * 2;
+      const vel = new THREE.Vector3(
+        Math.cos(angle) * speed * (dirHint ? 0.55 : 1.0),
+        0.9 + Math.random() * 2.5,
+        Math.sin(angle) * speed * (dirHint ? 0.55 : 1.0)
+      );
+      if (dirHint) vel.addScaledVector(dirHint, speed * 0.95);
+      scene.add(m);
+      impactParticles.push({ mesh: m, vel, age: 0, life: 0.34 + Math.random() * 0.28 });
+    }
+  }
+
+  function intersectRayAABB2D(ox, oz, dx, dz, box, maxT) {
+    let tmin = 0.0;
+    let tmax = maxT;
+    if (Math.abs(dx) < 1e-6) {
+      if (ox < box.minX || ox > box.maxX) return null;
+    } else {
+      let t1 = (box.minX - ox) / dx;
+      let t2 = (box.maxX - ox) / dx;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return null;
+    }
+    if (Math.abs(dz) < 1e-6) {
+      if (oz < box.minZ || oz > box.maxZ) return null;
+    } else {
+      let t1 = (box.minZ - oz) / dz;
+      let t2 = (box.maxZ - oz) / dz;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return null;
+    }
+    return tmin > 0.05 ? tmin : null;
+  }
+
+  const _muzzleWorld = new THREE.Vector3();
+  const _forwardWorld = new THREE.Vector3();
+  function traceRifleRay() {
+    muzzleAnchor.getWorldPosition(_muzzleWorld);
+    _forwardWorld.set(0, 0, 1).applyQuaternion(operator.quaternion).normalize();
+    let hitDist = 14.0;
+    let hitObstacle = false;
+
+    for (const box of warehouse.colliders) {
+      const t = intersectRayAABB2D(
+        _muzzleWorld.x,
+        _muzzleWorld.z,
+        _forwardWorld.x,
+        _forwardWorld.z,
+        box,
+        hitDist
+      );
+      if (t !== null && t < hitDist) {
+        hitDist = t;
+        hitObstacle = true;
+      }
+    }
+
+    const zHit = swarm.raycastSwarm(
+      _muzzleWorld.x,
+      _muzzleWorld.z,
+      _forwardWorld.x,
+      _forwardWorld.z,
+      hitDist
+    );
+
+    let hitZombie = null;
+    if (zHit) {
+      hitDist = zHit.dist;
+      hitZombie = zHit.zombie;
+      hitObstacle = false;
+    }
+
+    const end = _muzzleWorld.clone().addScaledVector(_forwardWorld, hitDist);
+    end.y = hitZombie ? 1.24 : hitObstacle ? 0.95 : Math.max(0.14, _muzzleWorld.y - hitDist * 0.04);
+    return { start: _muzzleWorld.clone(), end, forward: _forwardWorld.clone(), hitZombie, hitObstacle };
+  }
+
+  const tracers = [];
+  function fireWeapon() {
+    if (playerDownedTimer > 0) return;
+    fireCooldown = 0.165;
+    muzzleTimer = 0.065;
+    muzzleLight.intensity = 58;
+    flashStarGroup.visible = true;
+    flashStarGroup.rotation.z = Math.random() * Math.PI;
+    flashStarGroup.scale.setScalar(0.85 + Math.random() * 0.45);
+    rifleRecoil = 0.14;
+    camShake = Math.max(camShake, 0.13);
+
+    sound.playGunshot();
+    spawnShellCasing();
+
+    const { start, end, forward, hitZombie } = traceRifleRay();
+    camKick.addScaledVector(forward, -0.18);
+
+    impactLight.position.copy(end).add(new THREE.Vector3(0, 0.15, 0));
+    impactLight.color.setHex(hitZombie ? 0xff4433 : 0xffc066);
+    impactLight.intensity = hitZombie ? 22 : 16;
+    impactLightTimer = 0.065;
+
+    if (hitZombie) {
+      const { killed } = swarm.damageZombie(hitZombie, forward, 1);
+      sound.playZombieHit(killed);
+      spawnImpactBurst(end, true, forward);
+      spawnBloodDecal(
+        hitZombie.root.position.x + forward.x * 0.55,
+        hitZombie.root.position.z + forward.z * 0.55,
+        killed ? 1.35 : 0.85
+      );
+      hitstopTimer = killed ? 0.036 : 0.020;
+
+      domHitmarker.style.left = `${lastMouseScreenX}px`;
+      domHitmarker.style.top = `${lastMouseScreenY}px`;
+      domHitmarker.classList.toggle("kill", killed);
+      domHitmarker.classList.remove("hidden");
+      hitmarkerTimer = killed ? 0.24 : 0.14;
+      updatePlayerHUD();
+    } else {
+      sound.playSurfaceImpact();
+      spawnImpactBurst(end, false, forward.clone().negate());
+    }
+
+    const rawDist = start.distanceTo(end);
+    const dist = Number.isFinite(rawDist) ? Math.max(0.1, rawDist) : 4.0;
+    const tGeom = new THREE.CylinderGeometry(0.015, 0.008, dist, 6);
+    tGeom.rotateX(Math.PI / 2);
+    const tMat = new THREE.MeshBasicMaterial({
+      color: 0xffe494,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const tracer = new THREE.Mesh(tGeom, tMat);
+    tracer.position.copy(start).lerp(end, 0.5);
+    tracer.lookAt(end);
+    scene.add(tracer);
+    tracers.push({ mesh: tracer, age: 0, life: 0.10 });
+  }
+
+  // ─── Camera Switcher & Input ───────────────────────────────────────────────
+  const CAM_LABELS = {
+    topdown: "Cam: Top-Down 3D",
+    iso: "Cam: Isometric 3/4",
+    orbit: "Cam: Orbit Inspect",
+  };
+  const CAM_ORDER = ["topdown", "iso", "orbit"];
+
+  function setCameraMode(mode) {
+    cameraMode = mode;
+    orbit.enabled = mode === "orbit";
+    if (mode === "orbit") {
+      isPointerDown = false;
+      const nearest = swarm.getNearestLivingPosition(operator.position) || operator.position;
+      const midX = operator.position.x * 0.65 + nearest.x * 0.35;
+      const midZ = operator.position.z * 0.65 + nearest.z * 0.35;
+      orbit.target.set(midX, 1.0, midZ);
+
+      // Pick the first candidate Orbit camera offset whose line-of-sight isn't blocked by a support column!
+      const candidates = [
+        [2.4, 3.8, 4.6],
+        [-2.4, 3.8, 4.6],
+        [3.6, 4.2, -3.2],
+        [-3.6, 4.2, -3.2],
+      ];
+      let chosen = candidates[0];
+      for (const cand of candidates) {
+        const cx = THREE.MathUtils.clamp(midX + cand[0], -warehouse.bounds.halfW + 0.6, warehouse.bounds.halfW - 0.6);
+        const cz = THREE.MathUtils.clamp(midZ + cand[2], -warehouse.bounds.halfD + 0.6, warehouse.bounds.halfD - 0.6);
+        const rdx = midX - cx;
+        const rdz = midZ - cz;
+        const rlen = Math.hypot(rdx, rdz) || 1;
+        let blocked = false;
+        for (const box of warehouse.colliders) {
+          const hit = intersectRayAABB2D(cx, cz, rdx / rlen, rdz / rlen, box, rlen - 0.3);
+          if (hit !== null) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked) {
+          chosen = [cx - midX, cand[1], cz - midZ];
+          break;
+        }
+      }
+      camera.position.set(midX + chosen[0], chosen[1], midZ + chosen[2]);
+      orbit.update();
+    }
+    reticleGroup.visible = mode !== "orbit";
+    warehouse.setTopDownCutaway(mode === "topdown");
+    document.getElementById("cam-mode-label").textContent = CAM_LABELS[mode];
+    document.querySelectorAll("#camera-row [data-cam]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.cam === mode);
+    });
+  }
+
+  document.querySelectorAll("#camera-row [data-cam]").forEach((btn) => {
+    btn.addEventListener("click", () => setCameraMode(btn.dataset.cam));
+  });
+
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      if (cameraMode === "orbit") return;
+      topDownZoom = THREE.MathUtils.clamp(topDownZoom + e.deltaY * 0.011, 8.5, 28.0);
+    },
+    { passive: true }
+  );
+
+  const keys = new Set();
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    keys.add(k);
+    if (k === "f") {
+      state.flashlight = !state.flashlight;
+      document.getElementById("opt-flashlight").checked = state.flashlight;
+      applyAllSettings();
+    } else if (k === " ") {
+      e.preventDefault();
+      if (cameraMode !== "orbit" && dodgeCooldown <= 0 && playerDownedTimer <= 0) {
+        let dx = 0, dz = 0;
+        if (keys.has("w") || keys.has("arrowup")) dz -= 1;
+        if (keys.has("s") || keys.has("arrowdown")) dz += 1;
+        if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
+        if (keys.has("d") || keys.has("arrowright")) dx += 1;
+        if (dx === 0 && dz === 0) {
+          dodgeDir.set(0, 0, -1).applyQuaternion(operator.quaternion).normalize();
+        } else {
+          dodgeDir.set(dx, 0, dz).normalize();
+        }
+        dodgeTimer = 0.21;
+        dodgeCooldown = 0.85;
+        sound.playDodge();
+        domStatusPill.className = "status-dodge";
+        domStatusPill.textContent = "DODGING";
+      }
+    } else if (k === "c") {
+      const nextIdx = (CAM_ORDER.indexOf(cameraMode) + 1) % CAM_ORDER.length;
+      setCameraMode(CAM_ORDER[nextIdx]);
+    } else if (k === "-" || k === "_") {
+      topDownZoom = THREE.MathUtils.clamp(topDownZoom + 1.8, 8.5, 28.0);
+    } else if (k === "=" || k === "+") {
+      topDownZoom = THREE.MathUtils.clamp(topDownZoom - 1.8, 8.5, 28.0);
+    }
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener("blur", () => {
+    keys.clear();
+    isPointerDown = false;
+  });
+
+  const mouseNDC = new THREE.Vector2();
+  const raycaster = new THREE.Raycaster();
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const aimPoint = new THREE.Vector3(2.5, 0, -2.0);
+  let hasMouseMoved = false;
+
+  window.addEventListener("pointermove", (e) => {
+    hasMouseMoved = true;
+    lastMouseScreenX = e.clientX;
+    lastMouseScreenY = e.clientY;
+    mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+    mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button === 0 && cameraMode !== "orbit") {
+      isPointerDown = true;
+      if (fireCooldown <= 0) fireWeapon();
+    }
+  });
+  window.addEventListener("pointerup", () => {
+    isPointerDown = false;
+  });
+
+  // ─── Realism Lab Toggles & Presets ─────────────────────────────────────────
+  function applyAllSettings() {
+    pbr.applySettings({
+      useScanned: state.scanned,
+      albedo: state.albedo,
+      normal: state.normal,
+      roughness: state.roughness,
+      metallic: state.metallic,
+      ao: state.ao,
+      normalScale: state.normalScale,
+    });
+
+    renderer.shadowMap.enabled = state.shadows;
+    flashLight.castShadow = state.shadows;
+    warehouse.setShadowsEnabled(state.shadows);
+
+    scene.environment = state.ibl ? envMap : null;
+
+    warehouse.setOverheadVisible(state.overhead);
+    warehouse.setEmergencyVisible(state.emergency);
+    warehouse.setFogVisible(state.fog);
+    flashLight.visible = state.flashlight;
+    flashBeam.visible = state.flashlight && state.fog;
+    laserLine.visible = state.flashlight;
+    scene.fog = state.fog ? sceneFog : null;
+
+    warehouse.setPuddlesVisible(state.puddles);
+    warehouse.setPlanarReflections(state.planarReflect);
+    warehouse.setDripsVisible(state.drips);
+    warehouse.setWetnessVisible(state.wetness);
+
+    for (const d of bloodDecals) d.visible = state.albedo;
+
+    gtaoPass.enabled = state.gtao;
+
+    renderer.toneMapping = state.tonemapping
+      ? THREE.ACESFilmicToneMapping
+      : THREE.NoToneMapping;
+    renderer.toneMappingExposure = state.exposure;
+
+    bloomPass.enabled = state.bloom;
+  }
+
+  const showVocab = (key) => {
+    const v = VOCABULARY[key];
+    if (!v) return;
+    document.getElementById("vocab-term").textContent = v.term;
+    document.getElementById("vocab-casual").textContent = v.casual;
+    document.getElementById("vocab-gamedev").textContent = v.gamedev;
+    document.getElementById("vocab-blender").textContent = v.blender;
+  };
+
+  document.querySelectorAll("[data-vocab]").forEach((el) => {
+    el.addEventListener("mouseenter", () => showVocab(el.dataset.vocab));
+  });
+
+  const boolKeys = [
+    "scanned", "albedo", "normal", "roughness", "metallic", "ao",
+    "shadows", "ibl", "overhead", "flashlight", "emergency", "fog",
+    "puddles", "planarReflect", "drips", "wetness", "gtao", "tonemapping", "bloom", "zombieAI",
+  ];
+
+  for (const key of boolKeys) {
+    const input = document.getElementById(`opt-${key}`);
+    if (!input) continue;
+    input.addEventListener("change", () => {
+      state[key] = input.checked;
+      if (key === "zombieAI" && input.checked) {
+        swarm.clearManualPreview();
+        syncAnimChips();
+      }
+      showVocab(key);
+      applyAllSettings();
+    });
+  }
+
+  const syncUI = () => {
+    for (const key of boolKeys) {
+      const input = document.getElementById(`opt-${key}`);
+      if (input) input.checked = state[key];
+    }
+    document.getElementById("opt-normalScale").value = state.normalScale;
+    document.getElementById("val-normalScale").textContent = state.normalScale.toFixed(1);
+    document.getElementById("opt-exposure").value = state.exposure;
+    document.getElementById("val-exposure").textContent = state.exposure.toFixed(2);
+  };
+
+  document.getElementById("opt-normalScale").addEventListener("input", (e) => {
+    state.normalScale = parseFloat(e.target.value);
+    document.getElementById("val-normalScale").textContent = state.normalScale.toFixed(1);
+    showVocab("normalScale");
+    applyAllSettings();
+  });
+
+  document.getElementById("opt-exposure").addEventListener("input", (e) => {
+    state.exposure = parseFloat(e.target.value);
+    document.getElementById("val-exposure").textContent = state.exposure.toFixed(2);
+    showVocab("exposure");
+    applyAllSettings();
+  });
+
+  const PRESETS = {
+    full: {
+      scanned: true, albedo: true, normal: true, roughness: true, metallic: true, ao: true,
+      shadows: true, ibl: true, overhead: true, flashlight: true, emergency: true,
+      fog: true, puddles: true, planarReflect: true, drips: true, wetness: true, gtao: true,
+      tonemapping: true, bloom: true, normalScale: 1.2, exposure: 1.05,
+    },
+    ps2: {
+      scanned: false, albedo: true, normal: false, roughness: false, metallic: false, ao: false,
+      shadows: false, ibl: false, overhead: true, flashlight: true, emergency: true,
+      fog: false, puddles: false, planarReflect: false, drips: false, wetness: false, gtao: false,
+      tonemapping: false, bloom: false, normalScale: 0.0, exposure: 1.0,
+    },
+    clay: {
+      scanned: true, albedo: false, normal: true, roughness: false, metallic: false, ao: true,
+      shadows: true, ibl: true, overhead: true, flashlight: true, emergency: false,
+      fog: false, puddles: false, planarReflect: false, drips: false, wetness: false, gtao: true,
+      tonemapping: true, bloom: false, normalScale: 1.2, exposure: 1.05,
+    },
+  };
+
+  document.querySelectorAll(".preset-btn[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".preset-btn[data-preset]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      Object.assign(state, PRESETS[btn.dataset.preset]);
+      syncUI();
+      applyAllSettings();
+    });
+  });
+
+  document.getElementById("btn-audio").addEventListener("click", (e) => {
+    const muted = sound.toggleMute();
+    e.target.textContent = muted ? "SFX: OFF" : "SFX: ON";
+  });
+
+  document.getElementById("btn-collapse").addEventListener("click", (e) => {
+    const panel = document.getElementById("realism-panel");
+    panel.classList.toggle("collapsed");
+    e.target.textContent = panel.classList.contains("collapsed") ? "+" : "−";
+  });
+
+  const conceptModal = document.getElementById("concept-modal");
+  document.getElementById("btn-concept").addEventListener("click", () => conceptModal.classList.remove("hidden"));
+  document.getElementById("btn-close-concept").addEventListener("click", () => conceptModal.classList.add("hidden"));
+  conceptModal.addEventListener("click", (e) => {
+    if (e.target === conceptModal) conceptModal.classList.add("hidden");
+  });
+
+  applyAllSettings();
+  updatePlayerHUD();
+  setCameraMode("topdown");
+
+  // Pre-allocated loop scratch objects (zero per-frame allocations!)
+  const _wRightGrip = new THREE.Vector3();
+  const _wLeftGrip = new THREE.Vector3();
+  const _wRightPole = new THREE.Vector3();
+  const _wLeftPole = new THREE.Vector3();
+  const _aimForward = new THREE.Vector3();
+  const _camLookAhead = new THREE.Vector3();
+  const _qFlinch = new THREE.Quaternion();
+  const _eFlinch = new THREE.Euler();
+  const _targetVel = new THREE.Vector3();
+  const _moveDir = new THREE.Vector3();
+  const _desiredCam = new THREE.Vector3();
+  const _lookTarget = new THREE.Vector3();
+
+  const clock = new THREE.Clock();
+  let splashCooldown = 0;
+  let fpsFrames = 0;
+  let fpsAccum = 0;
+  let lastFps = 60;
+  let hudSyncTimer = 0;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const rawDt = Math.min(clock.getDelta(), 0.05);
+    const elapsed = clock.elapsedTime;
+    beamMat.uniforms.uTime.value = elapsed;
+
+    // Rolling FPS meter
+    fpsFrames++;
+    fpsAccum += rawDt;
+    if (fpsAccum >= 0.35) {
+      lastFps = Math.round(fpsFrames / fpsAccum);
+      domFps.textContent = `${lastFps} FPS`;
+      fpsFrames = 0;
+      fpsAccum = 0;
+    }
+
+    if (hitstopTimer > 0) {
+      hitstopTimer -= rawDt;
+      composer.render();
+      return;
+    }
+    const dt = rawDt;
+
+    fireCooldown = Math.max(0, fireCooldown - dt);
+    if (isPointerDown && cameraMode !== "orbit" && fireCooldown <= 0) {
+      fireWeapon();
+    }
+
+    // Player downed auto-recovery (with radial scatter + 2.2s i-frames!) & regen
+    playerInvulnTimer = Math.max(0, playerInvulnTimer - dt);
+    if (playerDownedTimer > 0) {
+      playerDownedTimer -= dt;
+      if (playerDownedTimer <= 0) {
+        playerHP = playerMaxHP;
+        playerInvulnTimer = 2.2;
+        swarm.scatterAwayFrom(operator.position, 5.2, 7.6);
+        domCombatHud.classList.remove("hurt");
+        domStatusPill.className = "status-dodge";
+        domStatusPill.textContent = "SHIELDED";
+        showBanner("RECOVERED — SWARM SCATTERED!", 1.2, true);
+        updatePlayerHUD();
+      }
+    } else {
+      if (playerInvulnTimer <= 0 && dodgeTimer <= 0 && domStatusPill.textContent === "SHIELDED") {
+        domStatusPill.className = "status-ok";
+        domStatusPill.textContent = "COMBAT READY";
+      }
+      timeSincePlayerHit += dt;
+      if (timeSincePlayerHit > 4.0 && playerHP < playerMaxHP) {
+        playerHP = Math.min(playerMaxHP, playerHP + dt * 14);
+        updatePlayerHUD();
+        if (playerHP > 60 && dodgeTimer <= 0) {
+          domCombatHud.classList.remove("hurt");
+          domStatusPill.className = "status-ok";
+          domStatusPill.textContent = "COMBAT READY";
+        }
+      }
+    }
+
+    // 1. Silky Momentum Movement + Dodge + Knockback
+    dodgeCooldown = Math.max(0, dodgeCooldown - dt);
+    let mx = 0, mz = 0;
+    if (playerDownedTimer <= 0) {
+      if (keys.has("w") || keys.has("arrowup")) mz -= 1;
+      if (keys.has("s") || keys.has("arrowdown")) mz += 1;
+      if (keys.has("a") || keys.has("arrowleft")) mx -= 1;
+      if (keys.has("d") || keys.has("arrowright")) mx += 1;
+    }
+
+    const hasInput = mx !== 0 || mz !== 0;
+    const sprinting = hasInput && keys.has("shift");
+
+    if (dodgeTimer > 0) {
+      dodgeTimer -= dt;
+      opVel.copy(dodgeDir).multiplyScalar(9.6);
+      setOperatorAnim("Run", 0.08);
+      if (dodgeTimer <= 0 && playerHP > 35) {
+        domStatusPill.className = "status-ok";
+        domStatusPill.textContent = "COMBAT READY";
+      }
+    } else {
+      _targetVel.set(0, 0, 0);
+      if (hasInput) {
+        _moveDir.set(mx, 0, mz).normalize();
+        _aimForward.set(0, 0, 1).applyQuaternion(operator.quaternion).normalize();
+        const backpedalScale = _moveDir.dot(_aimForward) < -0.35 ? 0.84 : 1.0;
+        const topSpeed = (sprinting ? 5.2 : 3.35) * backpedalScale;
+        _targetVel.copy(_moveDir).multiplyScalar(topSpeed);
+      }
+      const rate = hasInput ? 22.0 : 18.0;
+      opVel.lerp(_targetVel, 1.0 - Math.exp(-rate * dt));
+    }
+
+    resolveMovement(operator.position, (opVel.x + opKnockVel.x) * dt, (opVel.z + opKnockVel.z) * dt, 0.42);
+    opKnockVel.multiplyScalar(Math.exp(-10.0 * dt));
+
+    const speedMag = Math.hypot(opVel.x, opVel.z);
+    if (dodgeTimer <= 0) {
+      if (speedMag > 4.0) setOperatorAnim("Run", 0.14);
+      else if (speedMag > 0.35) setOperatorAnim("Walk", 0.14);
+      else setOperatorAnim("Idle", 0.18);
+    }
+    opMixer.update(dt);
+
+    // Procedural Soldier Skeletal Damage Flinch & Downed Pose
+    let flinchAmt = 0;
+    if (playerFlinchTimer > 0) {
+      playerFlinchTimer = Math.max(0, playerFlinchTimer - dt);
+      const u = THREE.MathUtils.clamp(1.0 - playerFlinchTimer / 0.38, 0, 1);
+      flinchAmt =
+        u < 0.18
+          ? u / 0.18
+          : Math.pow(Math.max(0, 1.0 - (u - 0.18) / 0.82), 1.8);
+    }
+    const downedAmt =
+      playerDownedTimer > 0
+        ? Math.min(1.0, 1.0 - Math.max(0, (playerDownedTimer - 1.7) / 0.3))
+        : 0.0;
+
+    if (flinchAmt > 0.001 || downedAmt > 0.001) {
+      if (bSpine) {
+        _eFlinch.set(-0.42 * flinchAmt + 0.55 * downedAmt, 0.22 * playerFlinchSide * flinchAmt, 0.16 * playerFlinchSide * flinchAmt);
+        bSpine.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
+      }
+      if (bSpine1) {
+        _eFlinch.set(-0.34 * flinchAmt + 0.35 * downedAmt, 0.18 * playerFlinchSide * flinchAmt, 0);
+        bSpine1.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
+      }
+      if (bSpine2) {
+        _eFlinch.set(-0.24 * flinchAmt + 0.22 * downedAmt, 0, 0);
+        bSpine2.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
+      }
+      if (bHead) {
+        _eFlinch.set(-0.48 * flinchAmt + 0.45 * downedAmt, -0.25 * playerFlinchSide * flinchAmt, 0);
+        bHead.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
+      }
+      if (downedAmt > 0.001) {
+        soldierModel.position.y = -0.44 * downedAmt;
+        soldierModel.rotation.x = 0.26 * downedAmt;
+      } else {
+        soldierModel.position.y = -0.06 * flinchAmt;
+        soldierModel.rotation.x = -0.10 * flinchAmt;
+      }
+    } else {
+      soldierModel.position.y = 0;
+      soldierModel.rotation.x = 0;
+    }
+
+    // Responsive mouse aim
+    if (cameraMode !== "orbit") {
+      if (hasMouseMoved) {
+        raycaster.setFromCamera(mouseNDC, camera);
+        raycaster.ray.intersectPlane(groundPlane, aimPoint);
+      } else {
+        const nearest = swarm.getNearestLivingPosition(operator.position);
+        if (nearest) aimPoint.copy(nearest);
+      }
+      const targetYaw = Math.atan2(aimPoint.x - operator.position.x, aimPoint.z - operator.position.z);
+      let diff = targetYaw - operator.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      operator.rotation.y += diff * (1.0 - Math.exp(-18.0 * dt));
+    }
+
+    // Rifle sway + recoil + damage flinch
+    rifleRecoil = Math.max(0, rifleRecoil - dt * 1.15);
+    rifle.position.set(
+      rifleBasePos.x + 0.08 * playerFlinchSide * flinchAmt,
+      rifleBasePos.y + Math.sin(elapsed * (speedMag > 0.5 ? 9 : 2.2)) * (speedMag > 0.5 ? 0.014 : 0.005) - 0.09 * flinchAmt - 0.42 * downedAmt,
+      rifleBasePos.z - rifleRecoil - 0.14 * flinchAmt
+    );
+    rifle.rotation.set(
+      -rifleRecoil * 1.25 - 0.42 * flinchAmt + 0.55 * downedAmt,
+      0.28 * playerFlinchSide * flinchAmt,
+      0.24 * playerFlinchSide * flinchAmt
+    );
+
+    // Two-Handed 2-Bone Arm IK
+    operator.updateMatrixWorld(true);
+    rightGripAnchor.getWorldPosition(_wRightGrip);
+    leftGripAnchor.getWorldPosition(_wLeftGrip);
+    rightPoleAnchor.getWorldPosition(_wRightPole);
+    leftPoleAnchor.getWorldPosition(_wLeftPole);
+    solveTwoBoneIK(bRightArm, bRightForeArm, bRightHand, _wRightGrip, _wRightPole);
+    solveTwoBoneIK(bLeftArm, bLeftForeArm, bLeftHand, _wLeftGrip, _wLeftPole);
+
+    // Dynamic laser sight & floor reticle
+    const rayInfo = traceRifleRay();
+    if (state.flashlight) {
+      const lp = laserGeom.attributes.position.array;
+      lp[0] = rayInfo.start.x;
+      lp[1] = rayInfo.start.y;
+      lp[2] = rayInfo.start.z;
+      lp[3] = rayInfo.end.x;
+      lp[4] = rayInfo.end.y;
+      lp[5] = rayInfo.end.z;
+      laserGeom.attributes.position.needsUpdate = true;
+    }
+    reticleGroup.position.set(aimPoint.x, 0.025, aimPoint.z);
+    reticleGroup.scale.setScalar(1.0 + rifleRecoil * 3.8);
+    reticleMat.color.setHex(rayInfo.hitZombie ? 0xff3333 : 0x38bdf8);
+
+    // Soldier armor hurt flash
+    if (playerArmorFlash > 0) {
+      playerArmorFlash = Math.max(0, playerArmorFlash - dt);
+      const t = playerArmorFlash / 0.24;
+      for (const m of soldierMaterials) {
+        m.emissive.setRGB(0.85 * t, 0.06 * t, 0.04 * t);
+      }
+    }
+
+    // Screen-space damage vignette & banners
+    playerHurtFlash = Math.max(0, playerHurtFlash - dt * 2.2);
+    const lowHpPulse =
+      playerHP <= 35 && playerHP > 0
+        ? 0.26 + 0.16 * (0.5 + 0.5 * Math.sin(elapsed * 6.5))
+        : 0.0;
+    domVignette.style.opacity = String(Math.min(1, Math.max(playerHurtFlash * 0.92, lowHpPulse)));
+
+    if (playerDamageBannerTimer > 0) {
+      playerDamageBannerTimer -= dt;
+      if (playerDamageBannerTimer <= 0) {
+        domBanner.classList.add("hidden");
+        if (playerHP > 35) domCombatHud.classList.remove("hurt");
+      }
+    }
+
+    if (hitmarkerTimer > 0) {
+      hitmarkerTimer -= dt;
+      if (hitmarkerTimer <= 0) domHitmarker.classList.add("hidden");
+    }
+
+    // 2. Update Pooled Zombie Swarm (Boids + Flank Ring + Obstacle Detour + Waves!)
+    swarm.update(dt, {
+      aiEnabled: state.zombieAI,
+      playerPos: operator.position,
+      playerDowned: playerDownedTimer > 0,
+      camera,
+      dripsEnabled: state.drips,
+    });
+
+    hudSyncTimer -= dt;
+    if (hudSyncTimer <= 0) {
+      domSwarmCount.textContent = `${swarm.getActiveAliveCount()}/${MAX_SWARM_POOL}`;
+      hudSyncTimer = 0.2;
+    }
+
+    // Player footstep puddle ripples + splash SFX
+    splashCooldown -= dt;
+    if (state.drips && speedMag > 0.5 && splashCooldown <= 0) {
+      for (const p of warehouse.puddles) {
+        if (Math.hypot(operator.position.x - p.x, operator.position.z - p.z) < p.r) {
+          warehouse.spawnRipple(operator.position.x, operator.position.z, 4.5);
+          sound.playSplash();
+          splashCooldown = 0.36;
+          break;
+        }
+      }
+    }
+
+    // Muzzle flash, impact light, tracers, particles & spinning shell casings
+    if (muzzleTimer > 0) {
+      muzzleTimer -= dt;
+      if (muzzleTimer <= 0) {
+        muzzleLight.intensity = 0;
+        flashStarGroup.visible = false;
+      }
+    }
+    if (impactLightTimer > 0) {
+      impactLightTimer -= dt;
+      if (impactLightTimer <= 0) impactLight.intensity = 0;
+    }
+    for (let i = tracers.length - 1; i >= 0; i--) {
+      const tr = tracers[i];
+      tr.age += dt;
+      if (tr.age >= tr.life) {
+        scene.remove(tr.mesh);
+        tr.mesh.geometry.dispose();
+        tr.mesh.material.dispose();
+        tracers.splice(i, 1);
+      } else {
+        tr.mesh.material.opacity = 1.0 - tr.age / tr.life;
+      }
+    }
+    for (let i = impactParticles.length - 1; i >= 0; i--) {
+      const p = impactParticles[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        scene.remove(p.mesh);
+        p.mesh.material.dispose();
+        impactParticles.splice(i, 1);
+      } else {
+        p.vel.y -= 10.5 * dt;
+        p.mesh.position.addScaledVector(p.vel, dt);
+        if (p.mesh.position.y < 0.02) {
+          p.mesh.position.y = 0.02;
+          p.vel.multiplyScalar(0.28);
+        }
+        p.mesh.material.opacity = 1.0 - p.age / p.life;
+      }
+    }
+    for (let i = shellCasings.length - 1; i >= 0; i--) {
+      const s = shellCasings[i];
+      s.age += dt;
+      if (s.age >= s.life) {
+        scene.remove(s.mesh);
+        shellCasings.splice(i, 1);
+      } else {
+        s.vel.y -= 11.0 * dt;
+        s.mesh.position.addScaledVector(s.vel, dt);
+        s.mesh.rotation.x += s.spin.x * dt;
+        s.mesh.rotation.y += s.spin.y * dt;
+        if (s.mesh.position.y < 0.015) {
+          s.mesh.position.y = 0.015;
+          s.vel.y = Math.abs(s.vel.y) * 0.42;
+          s.vel.x *= 0.65;
+          s.vel.z *= 0.65;
+          s.spin.multiplyScalar(0.6);
+        }
+      }
+    }
+
+    // 3. Camera Modes
+    camShake = Math.max(0, camShake - dt * 1.15);
+    camKick.multiplyScalar(Math.exp(-11.0 * dt));
+    if (cameraMode === "topdown") {
+      const rawAheadX = (aimPoint.x - operator.position.x) * 0.22;
+      const rawAheadZ = (aimPoint.z - operator.position.z) * 0.22;
+      _camLookAhead.set(
+        THREE.MathUtils.clamp(rawAheadX, -1.8, 1.8),
+        0,
+        THREE.MathUtils.clamp(rawAheadZ, -1.8, 1.8)
+      );
+
+      const sx = (Math.random() - 0.5) * camShake;
+      const sy = (Math.random() - 0.5) * camShake;
+      const zTilt = topDownZoom * 0.24;
+      const focusX = operator.position.x * 0.72 + _camLookAhead.x;
+      const focusZ = operator.position.z * 0.72 + _camLookAhead.z - 0.4;
+
+      _desiredCam.set(focusX + camKick.x + sx, topDownZoom + sy, focusZ + zTilt + camKick.z);
+      camera.position.lerp(_desiredCam, 1.0 - Math.exp(-7.5 * dt));
+
+      _lookTarget.set(focusX + camKick.x * 0.35, 0.5, focusZ + camKick.z * 0.35);
+      camera.lookAt(_lookTarget);
+    } else if (cameraMode === "iso") {
+      const rawAheadX = (aimPoint.x - operator.position.x) * 0.16;
+      const rawAheadZ = (aimPoint.z - operator.position.z) * 0.16;
+      _camLookAhead.set(
+        THREE.MathUtils.clamp(rawAheadX, -1.25, 1.25),
+        0,
+        THREE.MathUtils.clamp(rawAheadZ, -1.25, 1.25)
+      );
+
+      const sx = (Math.random() - 0.5) * camShake;
+      const sy = (Math.random() - 0.5) * camShake;
+      const scale = topDownZoom / 14.2;
+      _desiredCam.set(
+        operator.position.x * 0.48 + _camLookAhead.x - 0.6 + camKick.x + sx,
+        10.0 * scale + sy,
+        operator.position.z * 0.48 + _camLookAhead.z + 10.0 * scale + camKick.z
+      );
+      camera.position.lerp(_desiredCam, 1.0 - Math.exp(-6.5 * dt));
+
+      _lookTarget.set(
+        operator.position.x * 0.58 + _camLookAhead.x * 0.85 + 0.4 + camKick.x * 0.4,
+        0.55,
+        operator.position.z * 0.58 + _camLookAhead.z * 0.85 - 0.6 + camKick.z * 0.4
+      );
+      camera.lookAt(_lookTarget);
+    } else {
+      orbit.update();
+    }
+
+    warehouse.update(dt, elapsed);
+    composer.render();
+  }
+
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  window.__REALISM_LAB__ = {
+    state,
+    PRESETS,
+    applyAllSettings,
+    syncUI,
+    setOperatorAnim,
+    setCameraMode,
+    setZoom: (z) => {
+      topDownZoom = THREE.MathUtils.clamp(z, 8.5, 28.0);
+    },
+    fireWeapon,
+    damagePlayer,
+    getPlayerHP: () => playerHP,
+    getFPS: () => lastFps,
+    swarm,
+    operator,
+    warehouse,
+    renderer,
+    camera,
+    scene,
+  };
+
+  animate();
+}
+
+init().catch((err) => console.error("Failed to initialize Warehouse Realism Lab:", err));

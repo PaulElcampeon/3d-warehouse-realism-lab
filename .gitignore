@@ -1,0 +1,7 @@
+node_modules/
+dist/
+tools/pbr-baker/target/
+tools/blender/scenes/*.blend1
+.asset-forge-stage/
+.DS_Store
+*.log
