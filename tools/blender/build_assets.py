@@ -599,15 +599,79 @@ def build_debris():
     save_and_export("debris")
 
 
+def build_rack_shelf():
+    clear_scene()
+    m_steel = make_mat("RackSteel", (0.16, 0.19, 0.22), roughness=0.52, metallic=0.78)
+    m_wood  = make_mat("RackWood",  (0.38, 0.28, 0.18), roughness=0.84, metallic=0.0)
+    m_box1  = make_mat("CardboardA", (0.42, 0.32, 0.20), roughness=0.90, metallic=0.0)
+    m_box2  = make_mat("CardboardB", (0.31, 0.25, 0.18), roughness=0.88, metallic=0.0)
+    m_tote  = make_mat("PlasticTote", (0.11, 0.17, 0.24), roughness=0.42, metallic=0.05)
+
+    # 2.8m wide x 3.2m tall x 0.85m deep industrial pallet rack grounded at Z=0
+    for x in (-1.35, 0.0, 1.35):
+        for y in (-0.38, 0.38):
+            add_box(f"Upright_{x}_{y}", (x, y, 1.60), (0.075, 0.075, 3.20), m_steel, bevel=0.006)
+    # Side cross braces
+    for x in (-1.35, 1.35):
+        for bz in (0.75, 1.85, 2.75):
+            add_box(f"SideBrace_{x}_{bz}", (x, 0, bz), (0.04, 0.76, 0.045), m_steel, rot=(math.radians(24), 0, 0))
+    # 3 shelf deck levels + stocked cargo boxes/totes
+    for sz in (0.95, 2.00, 3.00):
+        for sy in (-0.38, 0.38):
+            add_box(f"Beam_{sz}_{sy}", (0, sy, sz), (2.78, 0.06, 0.09), m_steel, bevel=0.006)
+        add_box(f"Deck_{sz}", (0, 0, sz + 0.045), (2.68, 0.74, 0.04), m_wood)
+
+    # Stocked warehouse boxes & blue industrial totes on shelves
+    add_box("Cargo_1", (-0.82, 0.02, 1.30), (0.68, 0.56, 0.58), m_box1, rot=(0, 0, 0.08), bevel=0.01)
+    add_box("Cargo_2", (-0.08, -0.04, 1.24), (0.58, 0.52, 0.46), m_tote, rot=(0, 0, -0.05), bevel=0.015)
+    add_box("Cargo_3", (0.74, 0.03, 1.33), (0.72, 0.58, 0.64), m_box2, rot=(0, 0, -0.10), bevel=0.01)
+    add_box("Cargo_4", (-0.75, -0.02, 2.34), (0.74, 0.54, 0.56), m_box2, rot=(0, 0, -0.06), bevel=0.01)
+    add_box("Cargo_5", (0.18, 0.04, 2.28), (0.62, 0.50, 0.44), m_box1, rot=(0, 0, 0.14), bevel=0.01)
+    add_box("Cargo_6", (0.92, -0.02, 2.30), (0.54, 0.52, 0.48), m_tote, rot=(0, 0, 0.04), bevel=0.015)
+    save_and_export("rack_shelf")
+
+
+def build_breaker_box():
+    clear_scene()
+    m_steel = make_mat("BreakerSteel", (0.20, 0.23, 0.25), roughness=0.48, metallic=0.76)
+    m_dark  = make_mat("BreakerDark",  (0.08, 0.09, 0.10), roughness=0.55, metallic=0.65)
+    m_warn  = make_mat("HazardYellow", (0.85, 0.65, 0.08), roughness=0.45, metallic=0.05)
+    m_led   = make_mat("BreakerLED",   (0.20, 0.75, 1.0),  roughness=0.15, metallic=0.0, emission=(0.25, 0.85, 1.0), emission_strength=3.8)
+
+    # Wall-mounted steel electrical cabinet (back at Y=0, front facing -Y -> +Z in Three.js)
+    add_box("CabinetBody", (0, -0.14, 0), (0.68, 0.26, 0.92), m_steel, bevel=0.015)
+    add_box("CabinetDoor", (0, -0.28, 0), (0.62, 0.03, 0.84), m_steel, bevel=0.008)
+    add_box("DoorHandle",  (0.24, -0.315, 0.0), (0.04, 0.05, 0.16), m_dark, bevel=0.005)
+    add_box("HazardPlate", (0, -0.30, 0.18), (0.22, 0.012, 0.16), m_warn)
+    add_sphere("StatusLED", (-0.20, -0.305, 0.30), 0.018, m_led)
+    # Top & bottom steel conduit pipes
+    for cx in (-0.18, 0.16):
+        add_cyl(f"ConduitTop_{cx}", (cx, -0.12, 0.88), 0.024, 0.95, m_dark, verts=12)
+    add_cyl("ConduitBot", (0.0, -0.12, -0.80), 0.028, 0.75, m_dark, verts=12)
+    save_and_export("breaker_box")
+
+
+def build_hardhat():
+    clear_scene()
+    m_hat = make_mat("HardHatYellow", (0.76, 0.56, 0.07), roughness=0.38, metallic=0.06)
+    m_band = make_mat("HatBand", (0.10, 0.10, 0.10), roughness=0.75, metallic=0.0)
+    # Grounded at head-crown pivot (0, 0, 0)
+    add_sphere("HatDome", (0, 0, 0.03), 0.135, m_hat, scale=(1.02, 1.12, 0.88), segs=20)
+    add_box("HatCrownRib", (0, 0.0, 0.125), (0.042, 0.24, 0.042), m_hat, bevel=0.012)
+    add_box("HatBrim", (0, -0.125, -0.015), (0.22, 0.12, 0.018), m_hat, rot=(math.radians(8), 0, 0), bevel=0.008)
+    add_cyl("HatRim", (0, 0, -0.018), 0.142, 0.022, m_band, verts=20)
+    save_and_export("hardhat")
+
+
 if __name__ == "__main__":
     print(f"Blender 5.3+ Upgraded Asset Pipeline -> {OUT_DIR}")
-    build_operator()
-    build_zombie()
     build_crate()
-    build_barrel()
     build_pallet()
     build_lamp_fixture()
     build_pipe_valve()
     build_emergency_sconce()
     build_debris()
-    print("All 9 upgraded GLB assets + .blend scenes exported successfully!")
+    build_rack_shelf()
+    build_breaker_box()
+    build_hardhat()
+    print("All warehouse & prop GLB assets exported successfully!")

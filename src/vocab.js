@@ -113,6 +113,12 @@ export const VOCABULARY = {
     gamedev: "UnrealBloomPass extracts pixels brighter than 1.0 (HDR emissives), blurs them across mip levels, and adds them back.",
     blender: "Compositor -> Glare Node (Fog Glow) on HDR render output."
   },
+  filmGrade: {
+    term: "Cinematic Color Grading, Grain & Vignette",
+    casual: "What you mean when you say 'give it that dark movie look instead of clean sterile CGI'.",
+    gamedev: "Final ShaderPass adding cool-teal shadow / warm-amber highlight split-toning, lens vignette, fine animated film grain, and hit-reactive chromatic aberration.",
+    blender: "Compositor -> Color Balance (Lift/Gamma/Gain) + Lens Distortion + Film Grain."
+  },
   zombieAI: {
     term: "Skeletal Animation & AI Steering",
     casual: "Toggle whether the Blender-rigged zombie actively shambles toward you or freezes so you can inspect lighting & shaders.",

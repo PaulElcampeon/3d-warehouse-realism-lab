@@ -11,6 +11,52 @@ function ensureUV2(geom) {
   return geom;
 }
 
+function createHazardStripeTexture() {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#b88a14";
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = "#141618";
+  for (let x = -64; x < 320; x += 48) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 24, 0);
+    ctx.lineTo(x - 8, 64);
+    ctx.lineTo(x - 32, 64);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Chipped paint & gritty industrial wear
+  for (let i = 0; i < 420; i++) {
+    const px = (i * 53) % 256;
+    const py = (i * 29) % 64;
+    const r = 1 + (i % 5);
+    ctx.fillStyle = i % 2 === 0 ? "rgba(28,30,32,0.52)" : "rgba(70,64,54,0.38)";
+    ctx.fillRect(px, py, r * 1.4, r);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createRadialSoftTexture(r, g, b, innerAlpha = 0.45) {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0.0, `rgba(${r},${g},${b},${innerAlpha})`);
+  grad.addColorStop(0.45, `rgba(${r},${g},${b},${innerAlpha * 0.45})`);
+  grad.addColorStop(1.0, `rgba(${r},${g},${b},0.0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
 /**
  * Custom GLSL Volumetric Light Shaft shader with smooth Fresnel edge falloff,
  * axial distance decay, and subtle drifting dust haze (eliminates hard cone edges!).
@@ -220,6 +266,71 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   southWall.position.set(0, 0.425, D / 2);
   southWall.receiveShadow = true;
   scene.add(southWall);
+
+  // Architectural concrete wall curbs anchoring North & West walls to slab
+  const curbNorth = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(W - 0.3, 0.24, 0.42)), concreteMat);
+  curbNorth.position.set(0, 0.12, -D / 2 + 0.18);
+  curbNorth.receiveShadow = true;
+  scene.add(curbNorth);
+
+  const curbWest = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.42, 0.24, D - 0.3)), concreteMat);
+  curbWest.position.set(-W / 2 + 0.18, 0.12, 0);
+  curbWest.receiveShadow = true;
+  scene.add(curbWest);
+
+  // Faded Yellow/Black Industrial Safety Hazard Floor Stripes (bay lane markings)
+  const decorGroup = new THREE.Group();
+  const hazardTex = createHazardStripeTexture();
+  hazardTex.repeat.set(9, 1);
+  const hazardMat = new THREE.MeshStandardMaterial({
+    map: hazardTex,
+    roughness: 0.82,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+  });
+
+  const northStripe = new THREE.Mesh(new THREE.PlaneGeometry(18.5, 0.26), hazardMat);
+  northStripe.rotation.x = -Math.PI / 2;
+  northStripe.position.set(0, 0.008, -6.25);
+  northStripe.receiveShadow = true;
+  decorGroup.add(northStripe);
+
+  const southStripe = new THREE.Mesh(new THREE.PlaneGeometry(18.5, 0.26), hazardMat);
+  southStripe.rotation.x = -Math.PI / 2;
+  southStripe.position.set(0, 0.008, 6.75);
+  southStripe.receiveShadow = true;
+  decorGroup.add(southStripe);
+
+  const westStripeTex = hazardTex.clone();
+  westStripeTex.needsUpdate = true;
+  westStripeTex.repeat.set(6.5, 1);
+  const westHazardMat = hazardMat.clone();
+  westHazardMat.map = westStripeTex;
+  const westStripe = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 0.26), westHazardMat);
+  westStripe.rotation.x = -Math.PI / 2;
+  westStripe.rotation.z = Math.PI / 2;
+  westStripe.position.set(-8.85, 0.008, 0.25);
+  westStripe.receiveShadow = true;
+  decorGroup.add(westStripe);
+
+  // Dark vertical damp water-leak stains streaking down the North corrugated wall
+  const leakStainTex = createRadialSoftTexture(8, 10, 12, 0.82);
+  const leakStainMat = new THREE.MeshStandardMaterial({
+    map: leakStainTex,
+    roughness: 0.24,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  for (const lx of [-3.8, 1.4, 2.4, 6.0]) {
+    const stain = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 4.8), leakStainMat);
+    stain.position.set(lx, 2.4, -D / 2 + 0.21);
+    decorGroup.add(stain);
+  }
+  scene.add(decorGroup);
 
   // ── 3. Structural Steel I-Beam Columns & Back Bay Girder ────────────────────
   const buildIBeam = (x, z) => {
@@ -564,6 +675,70 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   const dustPoints = new THREE.Points(dustGeom, dustMat);
   scene.add(dustPoints);
 
+  // Low-lying drifting mist wisps (THREE.Sprite so GTAOPass depth pre-pass never casts square shadows!)
+  const mistGroup = new THREE.Group();
+  const mistTex = createRadialSoftTexture(165, 200, 225, 0.24);
+  const mistWisps = [];
+  for (let i = 0; i < 7; i++) {
+    const lk = leakDefs[i % leakDefs.length];
+    const mMat = new THREE.SpriteMaterial({
+      map: mistTex,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const m = new THREE.Sprite(mMat);
+    m.scale.set(4.6, 2.4, 1);
+    m.position.set(
+      lk.x + (Math.random() - 0.5) * 2.2,
+      0.55 + (i % 3) * 0.14,
+      lk.z + (Math.random() - 0.5) * 1.8
+    );
+    mistGroup.add(m);
+    mistWisps.push({
+      mesh: m,
+      baseX: m.position.x,
+      baseZ: m.position.z,
+      phase: i * 1.37,
+      speed: 0.22 + (i % 3) * 0.08,
+    });
+  }
+  scene.add(mistGroup);
+
+  // Pooled glossy wet bootprint decals (alphaTest keeps GTAO clean — zero dark quad artifacts!)
+  const footprintTex = createRadialSoftTexture(10, 12, 16, 0.92);
+  const footprintGeom = new THREE.CircleGeometry(0.14, 14);
+  footprintGeom.scale(0.65, 1.35, 1);
+  footprintGeom.rotateX(-Math.PI / 2);
+  const footprints = [];
+  const MAX_FOOTPRINTS = 24;
+  let footprintsAlbedoOn = true;
+
+  function spawnFootprint(x, z, yaw, sideOffset = 0.11) {
+    if (footprints.length >= MAX_FOOTPRINTS) {
+      const old = footprints.shift();
+      scene.remove(old.mesh);
+      old.mesh.material.dispose();
+    }
+    const mat = new THREE.MeshStandardMaterial({
+      map: footprintTex,
+      roughness: 0.14,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    });
+    const m = new THREE.Mesh(footprintGeom, mat);
+    const rx = Math.cos(yaw) * sideOffset;
+    const rz = -Math.sin(yaw) * sideOffset;
+    m.position.set(x + rx, 0.004, z + rz);
+    m.rotation.y = yaw;
+    m.visible = footprintsAlbedoOn;
+    scene.add(m);
+    footprints.push({ mesh: m, age: 0, life: 5.5 });
+  }
+
   // ── 7. Place Upgraded Blender Props (Crates, Barrels, Pallets, Debris) ──────
   const mapPropMaterials = (obj, overrides) => {
     obj.traverse((child) => {
@@ -723,15 +898,86 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     }
   }
 
-  // ── 8. Blender Industrial Fluorescent Fixtures + Volumetric Shafts ──────────
+  // Blender Stocked Steel Warehouse Shelving Racks along North & West walls!
+  if (loadedProps.rackShelf) {
+    const rackPlacements = [
+      { x: -5.2, z: -8.25, ry: 0, hw: 1.42, hd: 0.48 },
+      { x: 3.9, z: -8.25, ry: 0, hw: 1.42, hd: 0.48 },
+      { x: -10.22, z: -0.5, ry: Math.PI / 2, hw: 0.48, hd: 1.42 },
+    ];
+    for (const r of rackPlacements) {
+      const clone = loadedProps.rackShelf.clone(true);
+      mapPropMaterials(clone, { RackSteel: rustMetalMat, RackWood: woodMat });
+      clone.position.set(r.x, 0, r.z);
+      clone.rotation.y = r.ry;
+      scene.add(clone);
+      addCollider(r.x, r.z, r.hw, r.hd);
+    }
+  }
+
+  // Blender Wall-Mounted Sparking Electrical Breaker Box near leaky pipes!
+  const breakerPos = new THREE.Vector3(1.4, 2.05, -D / 2 + 0.20);
+  if (loadedProps.breakerBox) {
+    const box = loadedProps.breakerBox.clone(true);
+    box.position.copy(breakerPos);
+    box.traverse((c) => {
+      if (!c.isMesh) return;
+      c.castShadow = true;
+      c.receiveShadow = true;
+      if (!c.material?.name?.includes("BreakerLED")) {
+        pbr.registerModelMaterial(c.material);
+      }
+    });
+    scene.add(box);
+  }
+
+  const sparkLight = new THREE.PointLight(0x7dd3fc, 0, 8.5, 1.8);
+  sparkLight.position.set(breakerPos.x, breakerPos.y - 0.1, breakerPos.z + 0.45);
+  scene.add(sparkLight);
+
+  const elecSparks = [];
+  const sparkGeom = new THREE.BoxGeometry(0.028, 0.028, 0.09);
+  let nextSparkTimer = 2.6;
+  let sparkLightTimer = 0;
+
+  function triggerElectricalSparks() {
+    sparkLight.intensity = 28;
+    sparkLightTimer = 0.14;
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0xe0f2fe : 0x38bdf8,
+        transparent: true,
+        opacity: 1.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(sparkGeom, mat);
+      m.position.set(
+        breakerPos.x + (Math.random() - 0.5) * 0.35,
+        breakerPos.y - 0.15 + (Math.random() - 0.5) * 0.25,
+        breakerPos.z + 0.34
+      );
+      const vel = new THREE.Vector3(
+        (Math.random() - 0.5) * 2.8,
+        0.5 + Math.random() * 1.8,
+        0.8 + Math.random() * 2.2
+      );
+      scene.add(m);
+      elecSparks.push({ mesh: m, vel, age: 0, life: 0.45 + Math.random() * 0.3 });
+    }
+  }
+
+  // ── 8. Warm Amber Sodium vs. Cool Cyan Fluorescent Fixtures + Shafts ────────
   const overheadLights = [];
   const overheadShafts = [];
   const overheadTubeMats = [];
   const volMaterials = [];
 
   const lampConfigs = [
-    { x: -4.0, z: -1.8, intensity: 44, color: 0xcbeaff },
-    { x: 3.2, z: -2.6, intensity: 42, color: 0xcfe9ff },
+    // Cool cyan-white industrial fluorescent on left bay
+    { x: -4.0, z: -1.8, intensity: 44, color: 0xbfe6ff, shaftColor: 0x8fd2f7, tubeColor: 0xc8ecff, tubeIntensity: 4.2 },
+    // Warm amber sodium work-lamp on right bay for cinematic warm/cool color contrast!
+    { x: 3.2, z: -2.6, intensity: 46, color: 0xffbc70, shaftColor: 0xffa852, tubeColor: 0xffc67d, tubeIntensity: 4.4 },
   ];
 
   for (const cfg of lampConfigs) {
@@ -742,7 +988,10 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
         if (!c.isMesh) return;
         if (c.material?.name?.includes("LampTube")) {
           c.material = c.material.clone();
-          overheadTubeMats.push(c.material);
+          c.material.color.setHex(cfg.tubeColor);
+          c.material.emissive.setHex(cfg.tubeColor);
+          c.material.emissiveIntensity = cfg.tubeIntensity;
+          overheadTubeMats.push({ mat: c.material, baseIntensity: cfg.tubeIntensity });
         } else {
           pbr.registerModelMaterial(c.material);
         }
@@ -750,8 +999,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       fixGroup.add(mesh);
     }
 
-    // Soft GLSL volumetric light shaft (zero hard edges!)
-    const shaftMat = createVolumetricBeamMaterial(0x9bd6f5, 0.14);
+    const shaftMat = createVolumetricBeamMaterial(cfg.shaftColor, 0.145);
     volMaterials.push(shaftMat);
     const shaft = new THREE.Mesh(new THREE.ConeGeometry(2.8, 4.3, 32, 1, true), shaftMat);
     shaft.position.y = -2.22;
@@ -816,7 +1064,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       waterNormal.offset.y = (elapsed * 0.028) % 1;
     }
 
-    // Gently drift atmospheric dust motes
+    // Gently drift atmospheric dust motes & low-lying puddle mist wisps
     if (dustPoints.visible) {
       const pAttr = dustGeom.attributes.position;
       for (let i = 0; i < dustCount; i++) {
@@ -826,6 +1074,54 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
         pAttr.setXYZ(i, x, y, pAttr.getZ(i));
       }
       pAttr.needsUpdate = true;
+    }
+
+    if (mistGroup.visible) {
+      for (const w of mistWisps) {
+        w.mesh.position.x = w.baseX + Math.sin(elapsed * w.speed + w.phase) * 0.85;
+        w.mesh.position.z = w.baseZ + Math.cos(elapsed * w.speed * 0.8 + w.phase) * 0.65;
+      }
+    }
+
+    // Periodic electrical spark showers from wall breaker box near leaking pipe
+    nextSparkTimer -= dt;
+    if (nextSparkTimer <= 0) {
+      triggerElectricalSparks();
+      nextSparkTimer = 3.2 + Math.random() * 3.8;
+    }
+    if (sparkLightTimer > 0) {
+      sparkLightTimer -= dt;
+      sparkLight.intensity = sparkLightTimer > 0 ? 22 * (sparkLightTimer / 0.14) : 0;
+    }
+    for (let i = elecSparks.length - 1; i >= 0; i--) {
+      const sp = elecSparks[i];
+      sp.age += dt;
+      if (sp.age >= sp.life) {
+        scene.remove(sp.mesh);
+        sp.mesh.material.dispose();
+        elecSparks.splice(i, 1);
+      } else {
+        sp.vel.y -= 9.8 * dt;
+        sp.mesh.position.addScaledVector(sp.vel, dt);
+        if (sp.mesh.position.y < 0.02) {
+          sp.mesh.position.y = 0.02;
+          sp.vel.y = Math.abs(sp.vel.y) * 0.4;
+        }
+        sp.mesh.material.opacity = 1.0 - sp.age / sp.life;
+      }
+    }
+
+    // Fade out wet bootprints smoothly over 5.5s
+    for (let i = footprints.length - 1; i >= 0; i--) {
+      const fp = footprints[i];
+      fp.age += dt;
+      if (fp.age >= fp.life) {
+        scene.remove(fp.mesh);
+        fp.mesh.material.dispose();
+        footprints.splice(i, 1);
+      } else {
+        fp.mesh.material.opacity = (1.0 - fp.age / fp.life) * 0.58;
+      }
     }
 
     // Falling pipe droplets
@@ -868,10 +1164,10 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       if (emergencyLensMat) emergencyLensMat.emissiveIntensity = 2.2 + 1.1 * pulse;
     }
 
-    // Subtle fluorescent ballast flicker
+    // Subtle warm sodium ballast micro-flicker on second lamp
     if (overheadActive && overheadLights[1]) {
-      const flick = Math.sin(elapsed * 47.0) > 0.965 ? 0.84 : 1.0;
-      overheadLights[1].intensity = 42 * flick;
+      const flick = Math.sin(elapsed * 47.0) > 0.965 ? 0.80 : 1.0;
+      overheadLights[1].intensity = 46 * flick;
     }
   }
 
@@ -880,10 +1176,16 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     colliders,
     puddles,
     spawnRipple,
+    spawnFootprint,
+    setAlbedoDecorVisible(v) {
+      decorGroup.visible = v;
+      footprintsAlbedoOn = v;
+      for (const fp of footprints) fp.mesh.visible = v;
+    },
     setOverheadVisible(v) {
       overheadActive = v;
       for (const l of overheadLights) l.visible = v;
-      for (const m of overheadTubeMats) m.emissiveIntensity = v ? 4.2 : 0.0;
+      for (const entry of overheadTubeMats) entry.mat.emissiveIntensity = v ? entry.baseIntensity : 0.0;
       for (const s of overheadShafts) s.visible = v && fogActive;
     },
     setEmergencyVisible(v) {
@@ -894,6 +1196,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     setFogVisible(v) {
       fogActive = v;
       dustPoints.visible = v;
+      mistGroup.visible = v;
       for (const s of overheadShafts) s.visible = v && overheadActive;
     },
     setPuddlesVisible(v) {

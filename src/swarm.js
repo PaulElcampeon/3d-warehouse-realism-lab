@@ -13,7 +13,8 @@ const ARCHETYPES = {
     damage: 18,
     knockResist: 1.0,
     attackRange: 1.85,
-    tint: 0xffffff,
+    tint: 0xd8d3c8,
+    roughnessScale: 0.88,
     pipColor: 0xef4444,
   },
   runner: {
@@ -25,7 +26,8 @@ const ARCHETYPES = {
     damage: 14,
     knockResist: 1.25,
     attackRange: 1.75,
-    tint: 0xdcb4b4, // subtly darker crimson-stained runner
+    tint: 0xaa6c6c, // blood-soaked dark crimson runner
+    roughnessScale: 0.44, // wet glistening blood sheen
     pipColor: 0xf97316,
   },
   brute: {
@@ -37,7 +39,8 @@ const ARCHETYPES = {
     damage: 28,
     knockResist: 0.45,
     attackRange: 2.15,
-    tint: 0xb8ccb8, // pale sickly heavy brute
+    tint: 0x9cb89c, // pale sickly heavy brute
+    roughnessScale: 0.72,
     pipColor: 0xa855f7,
   },
 };
@@ -58,12 +61,24 @@ const SPAWN_POINTS = [
 
 // Shared geometries & pre-allocated scratch math (zero per-frame GC!)
 const sharedPipGeom = new THREE.PlaneGeometry(0.15, 0.042);
+const sharedEyeGeom = new THREE.SphereGeometry(0.017, 8, 8);
+const sharedPauldronGeom = new THREE.BoxGeometry(0.16, 0.14, 0.20);
+const sharedRebarGeom = new THREE.CylinderGeometry(0.015, 0.015, 0.46, 8);
+const sharedBruteIronMat = new THREE.MeshStandardMaterial({
+  color: 0x35251e,
+  roughness: 0.62,
+  metalness: 0.78,
+});
+const sharedRunnerEyeMat = new THREE.MeshBasicMaterial({ color: 0xff3b1f });
+const sharedBruteEyeMat = new THREE.MeshBasicMaterial({ color: 0xd946ef });
+
 const _zEuler = new THREE.Euler();
 const _zQuat = new THREE.Quaternion();
 
 export class ZombieSwarmManager {
-  constructor({ scene, zombieGLTF, pbr, warehouse, resolveMovement, onPlayerHit, onWaveChange }) {
+  constructor({ scene, zombieGLTF, hardhatScene = null, pbr, warehouse, resolveMovement, onPlayerHit, onWaveChange }) {
     this.scene = scene;
+    this.hardhatScene = hardhatScene;
     this.pbr = pbr;
     this.warehouse = warehouse;
     this.resolveMovement = resolveMovement;
@@ -140,10 +155,54 @@ export class ZombieSwarmManager {
       jaw: root.getObjectByName("jaw"),
     };
 
+    // Archetype bone-mounted gear props (pre-allocated & toggled cleanly on spawn!)
+    let hardHat = null;
+    if (this.hardhatScene && bones.head) {
+      hardHat = this.hardhatScene.clone(true);
+      hardHat.scale.setScalar(1.05);
+      hardHat.position.set(0, 0.14, 0.01);
+      hardHat.rotation.set(-0.14, (id % 2 === 0 ? 1 : -1) * 0.16, (id % 2 === 0 ? -1 : 1) * 0.12);
+      hardHat.traverse((c) => {
+        if (c.isMesh) {
+          c.castShadow = true;
+          this.pbr.registerModelMaterial(c.material);
+        }
+      });
+      hardHat.visible = false;
+      bones.head.add(hardHat);
+    }
+
+    let eyeGroup = null;
+    if (bones.head) {
+      eyeGroup = new THREE.Group();
+      const eyeL = new THREE.Mesh(sharedEyeGeom, sharedRunnerEyeMat);
+      eyeL.position.set(-0.042, 0.075, 0.105);
+      const eyeR = new THREE.Mesh(sharedEyeGeom, sharedRunnerEyeMat);
+      eyeR.position.set(0.042, 0.075, 0.105);
+      eyeGroup.add(eyeL, eyeR);
+      eyeGroup.visible = false;
+      bones.head.add(eyeGroup);
+    }
+
+    let bruteGear = null;
+    if (bones.chest) {
+      bruteGear = new THREE.Group();
+      const pauldron = new THREE.Mesh(sharedPauldronGeom, sharedBruteIronMat);
+      pauldron.position.set(0.22, 0.16, 0.0);
+      pauldron.rotation.z = -0.3;
+      const rebar = new THREE.Mesh(sharedRebarGeom, sharedBruteIronMat);
+      rebar.position.set(-0.14, 0.24, -0.08);
+      rebar.rotation.set(0.45, 0.2, 0.55);
+      bruteGear.add(pauldron, rebar);
+      bruteGear.visible = false;
+      bones.chest.add(bruteGear);
+    }
+
     return {
       id,
       root,
       bones,
+      gear: { hardHat, eyeGroup, bruteGear },
       materials,
       hpGroup,
       hpPips,
@@ -167,6 +226,9 @@ export class ZombieSwarmManager {
       alerted: false,
       animSeed: id * 1.73 + Math.random() * 6.28,
       speedJitter: 0.92 + Math.random() * 0.18,
+      wetSteps: 0,
+      stepPrintTimer: 0.4,
+      stepFootSide: 1,
       knockVel: new THREE.Vector3(),
       lastCheckX: 0,
       lastCheckZ: 0,
@@ -311,14 +373,34 @@ export class ZombieSwarmManager {
     slot.lastCheckX = slot.root.position.x;
     slot.lastCheckZ = slot.root.position.z;
 
-    // Apply subtle archetype tint while keeping emissive clean
+    // Apply subtle archetype tint + distinct wet/matte roughness + silhouette gear!
+    const shamblerAltTint = slot.id % 2 === 0 ? arch.tint : 0xc0c9be;
+    const chosenTint = archetypeKey === "shambler" ? shamblerAltTint : arch.tint;
     for (const m of slot.materials) {
       if (m.emissive) m.emissive.setRGB(0, 0, 0);
-      // Update registered default color so PBR Albedo toggle preserves archetype tint!
       const reg = this.pbr.entries.find((e) => e.mat === m);
-      if (reg) reg.defaults.color.setHex(arch.tint);
-      if (m.map !== null) m.color.setHex(arch.tint);
+      if (reg) {
+        reg.defaults.color.setHex(chosenTint);
+        reg.defaults.roughness = arch.roughnessScale;
+      }
+      if (m.map !== null) m.color.setHex(chosenTint);
+      m.roughness = arch.roughnessScale;
     }
+
+    if (slot.gear) {
+      if (slot.gear.hardHat) {
+        slot.gear.hardHat.visible = archetypeKey === "shambler" && slot.id % 3 !== 2;
+      }
+      if (slot.gear.eyeGroup) {
+        slot.gear.eyeGroup.visible = archetypeKey === "runner" || archetypeKey === "brute";
+        const eyeMat = archetypeKey === "brute" ? sharedBruteEyeMat : sharedRunnerEyeMat;
+        for (const c of slot.gear.eyeGroup.children) c.material = eyeMat;
+      }
+      if (slot.gear.bruteGear) {
+        slot.gear.bruteGear.visible = archetypeKey === "brute";
+      }
+    }
+    slot.wetSteps = 0;
 
     // CRITICAL: stopAllAction() clears any previously clamped Fall/Hit clip weights!
     slot.mixer.stopAllAction();
@@ -781,15 +863,32 @@ export class ZombieSwarmManager {
 
         this.resolveMovement(z.root.position, moveX * speed * dt, moveZ * speed * dt, 0.38 * z.archetype.scale);
 
-        // Puddle footstep ripples
+        // Puddle footstep ripples + wet glossy bootprints trailing out of puddles!
         z.splashTimer -= dt;
-        if (dripsEnabled && z.splashTimer <= 0) {
-          for (const p of this.warehouse.puddles) {
-            if (Math.hypot(z.root.position.x - p.x, z.root.position.z - p.z) < p.r) {
+        let inPuddle = false;
+        for (const p of this.warehouse.puddles) {
+          if (Math.hypot(z.root.position.x - p.x, z.root.position.z - p.z) < p.r) {
+            inPuddle = true;
+            z.wetSteps = 4;
+            if (dripsEnabled && z.splashTimer <= 0) {
               this.warehouse.spawnRipple(z.root.position.x, z.root.position.z, 3.8);
               z.splashTimer = 0.65 + Math.random() * 0.3;
-              break;
             }
+            break;
+          }
+        }
+        if (!inPuddle && z.wetSteps > 0) {
+          z.stepPrintTimer -= dt;
+          if (z.stepPrintTimer <= 0 && this.warehouse.spawnFootprint) {
+            z.stepFootSide *= -1;
+            this.warehouse.spawnFootprint(
+              z.root.position.x,
+              z.root.position.z,
+              z.root.rotation.y,
+              0.12 * z.stepFootSide
+            );
+            z.wetSteps--;
+            z.stepPrintTimer = 0.48;
           }
         }
       }

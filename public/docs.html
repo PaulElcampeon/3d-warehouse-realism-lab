@@ -384,7 +384,7 @@
             <tr><td>Puddles mirror the actual moving soldier, zombie &amp; crates</td><td><strong>Real-Time Planar Reflections</strong> (<code>Reflector</code> + GLSL Fresnel)</td><td>Cycles reflections or EEVEE <code>Reflection Plane</code> probe</td></tr>
             <tr><td>Wet concrete rim around puddles looks darker &amp; glossier</td><td><strong>Porosity / Wetness Mask</strong> (darkened albedo + satin roughness)</td><td>Multiply Base Color ~0.45 + lower Roughness in puddle mask</td></tr>
             <tr><td>Flashlight beam visible in dusty air without hard cone edges</td><td><strong>Volumetric Fog + GLSL Fresnel Shafts</strong> (<code>FogExp2</code> + shader)</td><td><code>Principled Volume</code> / <code>Volume Scatter</code></td></tr>
-            <tr><td>Movie-camera contrast instead of blown-out CGI</td><td><strong>ACES Filmic Tone Mapping + Selective HDR Bloom</strong></td><td>Color Management → <code>AgX</code>/<code>Filmic</code> + Compositor <code>Glare</code></td></tr>
+            <tr><td>Movie-camera contrast instead of blown-out CGI</td><td><strong>ACES Filmic Tone Mapping + Selective HDR Bloom + Cinematic Film Grade</strong></td><td>Color Management → <code>AgX</code>/<code>Filmic</code> + Compositor <code>Glare</code>, Color Balance &amp; Film Grain</td></tr>
           </tbody>
         </table>
       </section>

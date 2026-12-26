@@ -7,6 +7,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 
 import { PBRMaterialRegistry, loadWaterAssets } from "./textures.js";
 import {
@@ -168,6 +169,65 @@ const bloomPass = new UnrealBloomPass(
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
+// Cinematic Film Finishing Pass: Teal-Shadow / Warm-Highlight Split-Tone, Vignette, Film Grain & Hit Chromatic Aberration!
+const CinematicGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uChromatic: { value: 0.0012 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uChromatic;
+    varying vec2 vUv;
+
+    float rand(vec2 co) {
+      return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
+    }
+
+    void main() {
+      vec2 centered = vUv - 0.5;
+      float dist = length(centered);
+
+      // Subtle radial edge chromatic aberration (spikes dynamically on zombie hit!)
+      vec2 offset = centered * dist * uChromatic;
+      float r = texture2D(tDiffuse, vUv + offset).r;
+      float g = texture2D(tDiffuse, vUv).g;
+      float b = texture2D(tDiffuse, vUv - offset).b;
+      vec3 col = vec3(r, g, b);
+
+      // Subtle cinematic split-tone: deep cool steel-teal shadows, warm amber highlights
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      vec3 shadowTint = vec3(0.94, 0.99, 1.04);
+      vec3 highTint   = vec3(1.04, 1.00, 0.94);
+      col *= mix(shadowTint, highTint, smoothstep(0.18, 0.78, lum));
+
+      // Gentle S-curve contrast boost
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.14);
+
+      // Filmic lens vignette framing the dark warehouse edges
+      float vig = smoothstep(0.96, 0.36, dist);
+      col *= mix(0.68, 1.0, vig);
+
+      // Ultra-fine animated analog film grain (breaks up dark shadow banding!)
+      float grain = (rand(vUv * 800.0 + fract(uTime * 17.3)) - 0.5) * 0.026;
+      col += grain;
+
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `,
+};
+const filmGradePass = new ShaderPass(CinematicGradeShader);
+composer.addPass(filmGradePass);
+
 // ─── Realism State ───────────────────────────────────────────────────────────
 const state = {
   scanned: true,
@@ -189,6 +249,7 @@ const state = {
   gtao: true,
   tonemapping: true,
   bloom: true,
+  filmGrade: true,
   zombieAI: true,
   normalScale: 1.2,
   exposure: 1.05,
@@ -221,6 +282,9 @@ async function init() {
     phCrateGLTF,
     phWetSignGLTF,
     phAmmoGLTF,
+    rackShelfGLTF,
+    breakerBoxGLTF,
+    hardhatGLTF,
   ] = await Promise.all([
     loadHDR("/textures/hdri/warehouse.hdr").catch(() => null),
     loadGLB("/models/soldier_online.glb"),
@@ -236,6 +300,9 @@ async function init() {
     loadGLB("/models/ph_crate.glb"),
     loadGLB("/models/ph_wet_sign.glb"),
     loadGLB("/models/ph_ammo_box.glb"),
+    loadGLB("/models/rack_shelf.glb"),
+    loadGLB("/models/breaker_box.glb"),
+    loadGLB("/models/hardhat.glb"),
   ]);
 
   if (hdrTex) {
@@ -263,6 +330,8 @@ async function init() {
       phCrate: phCrateGLTF.scene,
       phWetSign: phWetSignGLTF.scene,
       phAmmoBox: phAmmoGLTF.scene,
+      rackShelf: rackShelfGLTF.scene,
+      breakerBox: breakerBoxGLTF.scene,
     },
   });
 
@@ -315,6 +384,13 @@ async function init() {
       c.castShadow = true;
       c.receiveShadow = true;
       c.frustumCulled = false;
+      // Gritty weathered spec-ops armor tone + subtle NVG green visor glint
+      if (c.material?.name?.includes("Visor")) {
+        c.material.emissive = new THREE.Color(0x0b4a26);
+        c.material.emissiveIntensity = 0.85;
+      } else if (c.material?.color) {
+        c.material.color.setHex(0xb8b2a2);
+      }
       pbr.registerModelMaterial(c.material);
       if (c.material?.emissive) soldierMaterials.push(c.material);
     }
@@ -425,6 +501,44 @@ async function init() {
   );
   laserLine.frustumCulled = false;
   scene.add(laserLine);
+
+  // Projected glowing red laser dot pinned right onto the target impact point!
+  const laserDot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.036, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30 })
+  );
+  scene.add(laserDot);
+
+  // Rising barrel gunsmoke wisps after firing
+  const smokeCanvas = document.createElement("canvas");
+  smokeCanvas.width = 64;
+  smokeCanvas.height = 64;
+  const sctx = smokeCanvas.getContext("2d");
+  const sgrad = sctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  sgrad.addColorStop(0, "rgba(210, 220, 230, 0.42)");
+  sgrad.addColorStop(1, "rgba(210, 220, 230, 0.0)");
+  sctx.fillStyle = sgrad;
+  sctx.fillRect(0, 0, 64, 64);
+  const smokeTex = new THREE.CanvasTexture(smokeCanvas);
+  const gunSmokes = [];
+  function spawnGunSmoke(pos) {
+    const smMat = new THREE.SpriteMaterial({
+      map: smokeTex,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(smMat);
+    sp.position.copy(pos);
+    sp.scale.setScalar(0.24);
+    scene.add(sp);
+    gunSmokes.push({
+      sprite: sp,
+      vel: new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.65 + Math.random() * 0.35, (Math.random() - 0.5) * 0.25),
+      age: 0,
+      life: 0.85,
+    });
+  }
 
   // 3D Muzzle Flash Star + Lights
   const flashStarGroup = new THREE.Group();
@@ -576,6 +690,7 @@ async function init() {
   swarm = new ZombieSwarmManager({
     scene,
     zombieGLTF,
+    hardhatScene: hardhatGLTF.scene,
     pbr,
     warehouse,
     resolveMovement,
@@ -821,6 +936,7 @@ async function init() {
     spawnShellCasing();
 
     const { start, end, forward, hitZombie } = traceRifleRay();
+    spawnGunSmoke(start);
     camKick.addScaledVector(forward, -0.18);
 
     impactLight.position.copy(end).add(new THREE.Vector3(0, 0.15, 0));
@@ -1024,9 +1140,11 @@ async function init() {
     warehouse.setOverheadVisible(state.overhead);
     warehouse.setEmergencyVisible(state.emergency);
     warehouse.setFogVisible(state.fog);
+    warehouse.setAlbedoDecorVisible(state.albedo);
     flashLight.visible = state.flashlight;
     flashBeam.visible = state.flashlight && state.fog;
     laserLine.visible = state.flashlight;
+    laserDot.visible = state.flashlight;
     scene.fog = state.fog ? sceneFog : null;
 
     warehouse.setPuddlesVisible(state.puddles);
@@ -1044,6 +1162,7 @@ async function init() {
     renderer.toneMappingExposure = state.exposure;
 
     bloomPass.enabled = state.bloom;
+    filmGradePass.enabled = state.filmGrade;
   }
 
   const showVocab = (key) => {
@@ -1062,7 +1181,7 @@ async function init() {
   const boolKeys = [
     "scanned", "albedo", "normal", "roughness", "metallic", "ao",
     "shadows", "ibl", "overhead", "flashlight", "emergency", "fog",
-    "puddles", "planarReflect", "drips", "wetness", "gtao", "tonemapping", "bloom", "zombieAI",
+    "puddles", "planarReflect", "drips", "wetness", "gtao", "tonemapping", "bloom", "filmGrade", "zombieAI",
   ];
 
   for (const key of boolKeys) {
@@ -1109,19 +1228,19 @@ async function init() {
       scanned: true, albedo: true, normal: true, roughness: true, metallic: true, ao: true,
       shadows: true, ibl: true, overhead: true, flashlight: true, emergency: true,
       fog: true, puddles: true, planarReflect: true, drips: true, wetness: true, gtao: true,
-      tonemapping: true, bloom: true, normalScale: 1.2, exposure: 1.05,
+      tonemapping: true, bloom: true, filmGrade: true, normalScale: 1.2, exposure: 1.05,
     },
     ps2: {
       scanned: false, albedo: true, normal: false, roughness: false, metallic: false, ao: false,
       shadows: false, ibl: false, overhead: true, flashlight: true, emergency: true,
       fog: false, puddles: false, planarReflect: false, drips: false, wetness: false, gtao: false,
-      tonemapping: false, bloom: false, normalScale: 0.0, exposure: 1.0,
+      tonemapping: false, bloom: false, filmGrade: false, normalScale: 0.0, exposure: 1.0,
     },
     clay: {
       scanned: true, albedo: false, normal: true, roughness: false, metallic: false, ao: true,
       shadows: true, ibl: true, overhead: true, flashlight: true, emergency: false,
       fog: false, puddles: false, planarReflect: false, drips: false, wetness: false, gtao: true,
-      tonemapping: true, bloom: false, normalScale: 1.2, exposure: 1.05,
+      tonemapping: true, bloom: false, filmGrade: false, normalScale: 1.2, exposure: 1.05,
     },
   };
 
@@ -1173,6 +1292,9 @@ async function init() {
 
   const clock = new THREE.Clock();
   let splashCooldown = 0;
+  let opWetSteps = 0;
+  let opFootprintTimer = 0;
+  let opFootSide = 1;
   let fpsFrames = 0;
   let fpsAccum = 0;
   let lastFps = 60;
@@ -1183,6 +1305,8 @@ async function init() {
     const rawDt = Math.min(clock.getDelta(), 0.05);
     const elapsed = clock.elapsedTime;
     beamMat.uniforms.uTime.value = elapsed;
+    filmGradePass.uniforms.uTime.value = elapsed;
+    filmGradePass.uniforms.uChromatic.value = 0.0012 + playerHurtFlash * 0.011;
 
     // Rolling FPS meter
     fpsFrames++;
@@ -1429,7 +1553,7 @@ async function init() {
     solveTwoBoneIK(bRightArm, bRightForeArm, bRightHand, _wRightGrip, _wRightPole);
     solveTwoBoneIK(bLeftArm, bLeftForeArm, bLeftHand, _wLeftGrip, _wLeftPole);
 
-    // Dynamic laser sight & floor reticle
+    // Dynamic laser sight, projected laser dot & floor reticle
     const rayInfo = traceRifleRay();
     if (state.flashlight) {
       const lp = laserGeom.attributes.position.array;
@@ -1440,6 +1564,8 @@ async function init() {
       lp[4] = rayInfo.end.y;
       lp[5] = rayInfo.end.z;
       laserGeom.attributes.position.needsUpdate = true;
+      laserDot.position.copy(rayInfo.end);
+      laserDot.visible = Boolean(rayInfo.hitZombie || rayInfo.hitObstacle);
     }
     reticleGroup.position.set(aimPoint.x, 0.025, aimPoint.z);
     reticleGroup.scale.setScalar(1.0 + rifleRecoil * 3.8);
@@ -1490,16 +1616,51 @@ async function init() {
       hudSyncTimer = 0.2;
     }
 
-    // Player footstep puddle ripples + splash SFX
+    // Player footstep puddle ripples + wet bootprints trailing out of puddles + splash SFX
     splashCooldown -= dt;
-    if (state.drips && speedMag > 0.5 && splashCooldown <= 0) {
+    if (speedMag > 0.5) {
+      let opInPuddle = false;
       for (const p of warehouse.puddles) {
         if (Math.hypot(operator.position.x - p.x, operator.position.z - p.z) < p.r) {
-          warehouse.spawnRipple(operator.position.x, operator.position.z, 4.5);
-          sound.playSplash();
-          splashCooldown = 0.36;
+          opInPuddle = true;
+          opWetSteps = 5;
+          if (state.drips && splashCooldown <= 0) {
+            warehouse.spawnRipple(operator.position.x, operator.position.z, 4.5);
+            sound.playSplash();
+            splashCooldown = 0.36;
+          }
           break;
         }
+      }
+      if (!opInPuddle && opWetSteps > 0) {
+        opFootprintTimer -= dt;
+        if (opFootprintTimer <= 0) {
+          opFootSide *= -1;
+          warehouse.spawnFootprint(
+            operator.position.x,
+            operator.position.z,
+            operator.rotation.y,
+            0.13 * opFootSide
+          );
+          opWetSteps--;
+          opFootprintTimer = 0.28;
+        }
+      }
+    }
+
+    // Rising barrel gunsmoke wisps
+    for (let i = gunSmokes.length - 1; i >= 0; i--) {
+      const gs = gunSmokes[i];
+      gs.age += dt;
+      if (gs.age >= gs.life) {
+        scene.remove(gs.sprite);
+        gs.sprite.material.dispose();
+        gunSmokes.splice(i, 1);
+      } else {
+        const gt = gs.age / gs.life;
+        gs.sprite.position.addScaledVector(gs.vel, dt);
+        gs.sprite.scale.setScalar(0.24 + gt * 0.72);
+        gs.sprite.material.opacity = (1.0 - gt) * 0.38;
       }
     }
 
