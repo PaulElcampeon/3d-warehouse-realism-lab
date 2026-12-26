@@ -375,13 +375,18 @@ async function init() {
     opActions[clip.name] = opMixer.clipAction(clip);
   }
   let currentOpAnim = "Idle";
+  let currentMoveDirSign = 1;
+  let smoothHipsTwist = 0;
+  let smoothStrafeLean = 0;
+  let smoothForwardLean = 0;
   if (opActions.Idle) opActions.Idle.play();
 
   const setOperatorAnim = (name, fadeSec = 0.16) => {
     if (currentOpAnim === name || !opActions[name]) return;
     const prev = opActions[currentOpAnim];
     const next = opActions[name];
-    next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+    next.enabled = true;
+    next.reset().setEffectiveWeight(1).play();
     if (prev) prev.crossFadeTo(next, fadeSec, false);
     currentOpAnim = name;
   };
@@ -1270,14 +1275,65 @@ async function init() {
     opKnockVel.multiplyScalar(Math.exp(-10.0 * dt));
 
     const speedMag = Math.hypot(opVel.x, opVel.z);
+
+    // Compute movement relative to aim direction (Forward / Backpedal / Strafe) for AAA locomotion!
+    _aimForward.set(0, 0, 1).applyQuaternion(operator.quaternion).normalize();
+    const aimRightX = -_aimForward.z;
+    const aimRightZ = _aimForward.x;
+    let forwardDot = 0;
+    let strafeDot = 0;
+    if (speedMag > 0.2) {
+      const vx = opVel.x / speedMag;
+      const vz = opVel.z / speedMag;
+      forwardDot = vx * _aimForward.x + vz * _aimForward.z;
+      strafeDot = vx * aimRightX + vz * aimRightZ;
+    }
+
     if (dodgeTimer <= 0) {
-      if (speedMag > 4.0) setOperatorAnim("Run", 0.14);
-      else if (speedMag > 0.35) setOperatorAnim("Walk", 0.14);
-      else setOperatorAnim("Idle", 0.18);
+      if (speedMag > 4.0) setOperatorAnim("Run", 0.15);
+      else if (speedMag > 0.32) setOperatorAnim("Walk", 0.15);
+      else setOperatorAnim("Idle", 0.20);
+    }
+
+    // Reverse Walk/Run playback when backpedaling + sync playback speed to ground velocity (zero foot-skating!)
+    const activeAct = opActions[currentOpAnim];
+    if (activeAct) {
+      if (currentOpAnim === "Walk" || currentOpAnim === "Run") {
+        const wantSign = forwardDot < -0.25 ? -1 : 1;
+        currentMoveDirSign = wantSign;
+        const refSpeed = currentOpAnim === "Run" ? 4.8 : 2.9;
+        const speedScale = THREE.MathUtils.clamp(speedMag / refSpeed, 0.55, 1.45);
+        activeAct.setEffectiveTimeScale(speedScale * currentMoveDirSign);
+      } else {
+        activeAct.setEffectiveTimeScale(1.0);
+      }
     }
     opMixer.update(dt);
 
-    // Procedural Soldier Skeletal Damage Flinch & Downed Pose
+    // Smooth Lower-Body Travel Yaw + Athletic Strafe/Acceleration Lean + Dodge Dive Posture!
+    const targetHipsTwist =
+      speedMag > 0.4 && dodgeTimer <= 0
+        ? THREE.MathUtils.clamp(strafeDot * (forwardDot < -0.25 ? -0.46 : 0.46), -0.46, 0.46)
+        : 0;
+    const targetStrafeLean = speedMag > 0.35 ? strafeDot * 0.16 : 0;
+    const targetForwardLean = speedMag > 0.35 ? forwardDot * 0.14 : 0;
+    const blendRate = 1.0 - Math.exp(-10.0 * dt);
+    smoothHipsTwist += (targetHipsTwist - smoothHipsTwist) * blendRate;
+    smoothStrafeLean += (targetStrafeLean - smoothStrafeLean) * blendRate;
+    smoothForwardLean += (targetForwardLean - smoothForwardLean) * blendRate;
+
+    // Parabolic dodge dive curve (0 -> 1 -> 0 across 0.21s dodge)
+    let dodgeCurve = 0;
+    let dodgeLocalForward = 0;
+    let dodgeLocalStrafe = 0;
+    if (dodgeTimer > 0) {
+      const du = THREE.MathUtils.clamp(1.0 - dodgeTimer / 0.21, 0, 1);
+      dodgeCurve = Math.sin(du * Math.PI);
+      dodgeLocalForward = dodgeDir.x * _aimForward.x + dodgeDir.z * _aimForward.z;
+      dodgeLocalStrafe = dodgeDir.x * aimRightX + dodgeDir.z * aimRightZ;
+    }
+
+    // Procedural Soldier Skeletal Damage Flinch, Downed Pose, Breathing, Recoil Punch & Upper-Body Aim Offset!
     let flinchAmt = 0;
     if (playerFlinchTimer > 0) {
       playerFlinchTimer = Math.max(0, playerFlinchTimer - dt);
@@ -1292,36 +1348,48 @@ async function init() {
         ? Math.min(1.0, 1.0 - Math.max(0, (playerDownedTimer - 1.7) / 0.3))
         : 0.0;
 
-    if (flinchAmt > 0.001 || downedAmt > 0.001) {
-      if (bSpine) {
-        _eFlinch.set(-0.42 * flinchAmt + 0.55 * downedAmt, 0.22 * playerFlinchSide * flinchAmt, 0.16 * playerFlinchSide * flinchAmt);
-        bSpine.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
-      }
-      if (bSpine1) {
-        _eFlinch.set(-0.34 * flinchAmt + 0.35 * downedAmt, 0.18 * playerFlinchSide * flinchAmt, 0);
-        bSpine1.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
-      }
-      if (bSpine2) {
-        _eFlinch.set(-0.24 * flinchAmt + 0.22 * downedAmt, 0, 0);
-        bSpine2.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
-      }
-      if (bHead) {
-        _eFlinch.set(-0.48 * flinchAmt + 0.45 * downedAmt, -0.25 * playerFlinchSide * flinchAmt, 0);
-        bHead.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
-      }
-      if (downedAmt > 0.001) {
-        soldierModel.position.y = -0.44 * downedAmt;
-        soldierModel.rotation.x = 0.26 * downedAmt;
-      } else {
-        soldierModel.position.y = -0.06 * flinchAmt;
-        soldierModel.rotation.x = -0.10 * flinchAmt;
-      }
-    } else {
-      soldierModel.position.y = 0;
-      soldierModel.rotation.x = 0;
+    // Lower-body travel yaw (legs point slightly toward strafe direction while spine counter-twists onto target!)
+    soldierModel.rotation.y = Math.PI + smoothHipsTwist;
+    soldierModel.position.y = -0.44 * downedAmt - 0.06 * flinchAmt - 0.28 * dodgeCurve;
+    soldierModel.rotation.x =
+      0.26 * downedAmt - 0.10 * flinchAmt + 0.38 * dodgeCurve * dodgeLocalForward;
+    soldierModel.rotation.z = -0.34 * dodgeCurve * dodgeLocalStrafe;
+
+    // Subtle idle breathing & alert head scan + crisp gunfire shoulder punch!
+    const breath = Math.sin(elapsed * 2.4) * 0.022;
+    const idleScan = speedMag < 0.25 && flinchAmt < 0.01 ? Math.sin(elapsed * 0.9) * 0.07 : 0;
+    const recoilKick = rifleRecoil * 1.45;
+
+    if (bSpine) {
+      _eFlinch.set(
+        smoothForwardLean + breath - 0.42 * flinchAmt + 0.55 * downedAmt + 0.22 * dodgeCurve,
+        -smoothHipsTwist * 0.55 + 0.22 * playerFlinchSide * flinchAmt,
+        -smoothStrafeLean + 0.16 * playerFlinchSide * flinchAmt
+      );
+      bSpine.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
+    }
+    if (bSpine1) {
+      _eFlinch.set(
+        breath * 1.2 - recoilKick * 0.55 - 0.34 * flinchAmt + 0.35 * downedAmt,
+        -smoothHipsTwist * 0.45 + recoilKick * 0.28 + 0.18 * playerFlinchSide * flinchAmt,
+        0
+      );
+      bSpine1.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
+    }
+    if (bSpine2) {
+      _eFlinch.set(-recoilKick * 0.65 - 0.24 * flinchAmt + 0.22 * downedAmt, recoilKick * 0.32, 0);
+      bSpine2.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
+    }
+    if (bHead) {
+      _eFlinch.set(
+        -recoilKick * 0.35 - 0.48 * flinchAmt + 0.45 * downedAmt - 0.18 * dodgeCurve,
+        idleScan - 0.25 * playerFlinchSide * flinchAmt,
+        0
+      );
+      bHead.quaternion.multiply(_qFlinch.setFromEuler(_eFlinch));
     }
 
-    // Responsive mouse aim
+    // Responsive mouse aim (works in both Top-Down 3D and Isometric 3/4!)
     if (cameraMode !== "orbit") {
       if (hasMouseMoved) {
         raycaster.setFromCamera(mouseNDC, camera);
@@ -1337,17 +1405,19 @@ async function init() {
       operator.rotation.y += diff * (1.0 - Math.exp(-18.0 * dt));
     }
 
-    // Rifle sway + recoil + damage flinch
+    // Rifle sway (step-bob synced!) + crisp recoil + dodge tuck + damage flinch
     rifleRecoil = Math.max(0, rifleRecoil - dt * 1.15);
+    const stepBobY = Math.sin(elapsed * (speedMag > 4.0 ? 13 : speedMag > 0.5 ? 8.5 : 2.4)) * (speedMag > 0.5 ? 0.018 : 0.006);
+    const stepBobX = Math.cos(elapsed * (speedMag > 4.0 ? 6.5 : 4.25)) * (speedMag > 0.5 ? 0.014 : 0.0);
     rifle.position.set(
-      rifleBasePos.x + 0.08 * playerFlinchSide * flinchAmt,
-      rifleBasePos.y + Math.sin(elapsed * (speedMag > 0.5 ? 9 : 2.2)) * (speedMag > 0.5 ? 0.014 : 0.005) - 0.09 * flinchAmt - 0.42 * downedAmt,
-      rifleBasePos.z - rifleRecoil - 0.14 * flinchAmt
+      rifleBasePos.x + stepBobX + 0.08 * playerFlinchSide * flinchAmt + 0.07 * dodgeCurve,
+      rifleBasePos.y + stepBobY - 0.09 * flinchAmt - 0.42 * downedAmt - 0.26 * dodgeCurve,
+      rifleBasePos.z - rifleRecoil - 0.14 * flinchAmt - 0.12 * dodgeCurve
     );
     rifle.rotation.set(
-      -rifleRecoil * 1.25 - 0.42 * flinchAmt + 0.55 * downedAmt,
-      0.28 * playerFlinchSide * flinchAmt,
-      0.24 * playerFlinchSide * flinchAmt
+      -rifleRecoil * 1.35 - 0.42 * flinchAmt + 0.55 * downedAmt + 0.28 * dodgeCurve,
+      0.28 * playerFlinchSide * flinchAmt - 0.35 * dodgeCurve,
+      0.24 * playerFlinchSide * flinchAmt - smoothStrafeLean * 0.65
     );
 
     // Two-Handed 2-Bone Arm IK

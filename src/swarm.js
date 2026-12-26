@@ -56,8 +56,10 @@ const SPAWN_POINTS = [
   { x: 6.2, z: 6.0 },
 ];
 
-// Shared geometries for HP pips (zero per-zombie geometry duplication!)
+// Shared geometries & pre-allocated scratch math (zero per-frame GC!)
 const sharedPipGeom = new THREE.PlaneGeometry(0.15, 0.042);
+const _zEuler = new THREE.Euler();
+const _zQuat = new THREE.Quaternion();
 
 export class ZombieSwarmManager {
   constructor({ scene, zombieGLTF, pbr, warehouse, resolveMovement, onPlayerHit, onWaveChange }) {
@@ -129,9 +131,19 @@ export class ZombieSwarmManager {
       actions[clip.name] = act;
     }
 
+    // Cache procedural secondary-motion bones (spine, chest, neck, head, jaw!)
+    const bones = {
+      spine: root.getObjectByName("spine"),
+      chest: root.getObjectByName("chest"),
+      neck: root.getObjectByName("neck"),
+      head: root.getObjectByName("head"),
+      jaw: root.getObjectByName("jaw"),
+    };
+
     return {
       id,
       root,
+      bones,
       materials,
       hpGroup,
       hpPips,
@@ -147,11 +159,15 @@ export class ZombieSwarmManager {
       hitTimer: 0,
       flashTimer: 0,
       whipTimer: 0,
+      whipSide: 1,
+      spawnAnim: 0,
       deadTimer: 0,
-      attackCooldown: 0.5,
+      attackHitDone: false,
+      lastAttackPhase: 0,
       alerted: false,
+      animSeed: id * 1.73 + Math.random() * 6.28,
+      speedJitter: 0.92 + Math.random() * 0.18,
       knockVel: new THREE.Vector3(),
-      // Anti-stuck obstacle tangent steering state
       lastCheckX: 0,
       lastCheckZ: 0,
       stuckCheckTimer: 0.45,
@@ -159,6 +175,47 @@ export class ZombieSwarmManager {
       detourSide: id % 2 === 0 ? 1 : -1,
       splashTimer: Math.random() * 0.4,
     };
+  }
+
+  /**
+   * Procedural secondary skeletal animation layer per zombie:
+   * - Eerie uneven head-tilt & occasional sudden twitch (randomized per zombie!)
+   * - Snarling jaw snap when attacking or sprinting as a Runner
+   * - Aggressive forward hunch on Runners, weighty stomping roll on Brutes
+   * - Directional shoulder/head twist on bullet hit!
+   */
+  _applySecondaryBones(z, nowSec, isAttacking, whipAmt) {
+    const b = z.bones;
+    if (!b) return;
+    const t = nowSec + z.animSeed;
+
+    // Occasional eerie undead head twitch (short sharp burst every few seconds)
+    const twitchTrig = Math.sin(t * 2.3) * Math.sin(t * 5.7);
+    const twitch = twitchTrig > 0.86 ? (twitchTrig - 0.86) * 2.4 : 0;
+
+    if (b.chest) {
+      const runnerHunch = z.archetypeKey === "runner" ? 0.24 : 0.0;
+      const bruteRoll = z.archetypeKey === "brute" ? Math.sin(t * 4.2) * 0.14 : Math.sin(t * 3.1) * 0.05;
+      _zEuler.set(runnerHunch - 0.34 * whipAmt, 0.32 * z.whipSide * whipAmt, bruteRoll);
+      b.chest.quaternion.multiply(_zQuat.setFromEuler(_zEuler));
+    }
+
+    if (b.head) {
+      const eerieTilt = Math.sin(z.animSeed) * 0.18 + twitch * (z.id % 2 === 0 ? 1 : -1);
+      const bob = Math.sin(t * 3.6) * 0.06;
+      _zEuler.set(bob - 0.38 * whipAmt, -0.28 * z.whipSide * whipAmt + twitch * 0.6, eerieTilt);
+      b.head.quaternion.multiply(_zQuat.setFromEuler(_zEuler));
+    }
+
+    if (b.jaw) {
+      const snarl = isAttacking
+        ? 0.48 + 0.16 * Math.sin(t * 14.0)
+        : z.archetypeKey === "runner" || z.alerted
+          ? 0.22 + 0.10 * Math.sin(t * 8.0)
+          : 0.06 + 0.05 * Math.sin(t * 3.0);
+      _zEuler.set(snarl, 0, 0);
+      b.jaw.quaternion.multiply(_zQuat.setFromEuler(_zEuler));
+    }
   }
 
   _setAnim(z, name, fadeSec = 0.2, forceRestart = false, randomPhase = false) {
@@ -234,17 +291,20 @@ export class ZombieSwarmManager {
     slot.hitTimer = 0;
     slot.flashTimer = 0;
     slot.whipTimer = 0;
+    slot.whipSide = 1;
+    slot.spawnAnim = 0.45; // smooth rising emerge-from-shadow spawn!
     slot.deadTimer = 0;
-    slot.attackCooldown = 0.45 + Math.random() * 0.35;
+    slot.attackHitDone = false;
+    slot.lastAttackPhase = 0;
     slot.alerted = archetypeKey === "runner";
     slot.knockVel.set(0, 0, 0);
     slot.detourTimer = 0;
     slot.stuckCheckTimer = 0.5;
     slot.root.visible = true;
-    slot.root.scale.setScalar(arch.scale);
+    slot.root.scale.setScalar(arch.scale * 0.4);
     slot.root.position.set(
       sp.x + (Math.random() - 0.5) * 0.4,
-      0,
+      -0.35,
       sp.z + (Math.random() - 0.5) * 0.4
     );
     slot.root.rotation.set(0, Math.atan2(playerPos.x - sp.x, playerPos.z - sp.z), 0);
@@ -355,7 +415,7 @@ export class ZombieSwarmManager {
         const nz = d > 1e-4 ? dz / d : Math.sin(z.id);
         z.knockVel.set(nx * force, 0, nz * force);
         z.hitTimer = 0.45;
-        z.attackCooldown = 1.1;
+        z.attackHitDone = false;
         this._setAnim(z, "Hit", 0.1, true);
       }
     }
@@ -453,7 +513,12 @@ export class ZombieSwarmManager {
 
     z.hp -= damage;
     z.flashTimer = 0.11;
-    z.whipTimer = 0.24;
+    z.whipTimer = 0.28;
+    // Compute directional hit side (left vs right shoulder twist!)
+    const zRightX = Math.cos(z.root.rotation.y);
+    const zRightZ = -Math.sin(z.root.rotation.y);
+    const sideDot = forward.x * zRightX + forward.z * zRightZ;
+    z.whipSide = sideDot >= 0 ? 1 : -1;
     z.alerted = true;
     const isKill = z.hp <= 0;
 
@@ -477,7 +542,7 @@ export class ZombieSwarmManager {
       this._setAnim(z, "Fall", 0.12, true);
     } else {
       z.hitTimer = 0.48 * z.archetype.knockResist;
-      z.attackCooldown = Math.max(z.attackCooldown, 0.7);
+      z.attackHitDone = false;
       this._setAnim(z, "Hit", 0.08, true);
     }
     this._updateHPBar(z);
@@ -515,9 +580,20 @@ export class ZombieSwarmManager {
     let aliveIdx = 0;
     let attackersThisFrame = 0;
 
-    // 2. Per-Zombie Update (Boids Separation + Flank Ring + Obstacle Tangent + Animation)
+    const nowSec = performance.now() * 0.001;
+
+    // 2. Per-Zombie Update (Archetype Gait + Secondary Bone Motion + Synced Claw Swings + Boids)
     for (const z of this.pool) {
       if (!z.active) continue;
+
+      // Smooth emerge-from-shadow spawn entrance
+      if (z.spawnAnim > 0) {
+        z.spawnAnim = Math.max(0, z.spawnAnim - dt);
+        const st = 1.0 - z.spawnAnim / 0.45;
+        const ease = 1.0 - Math.pow(1.0 - st, 3);
+        z.root.scale.setScalar(z.archetype.scale * (0.4 + 0.6 * ease));
+        z.root.position.y = -0.35 * (1.0 - ease);
+      }
 
       // Hit emissive flash decay
       if (z.flashTimer > 0) {
@@ -528,11 +604,13 @@ export class ZombieSwarmManager {
         }
       }
 
-      // Procedural upper-body bullet impact whip-back
+      // Procedural directional upper-body whip-back
+      let whipAmt = 0;
       if (z.whipTimer > 0) {
         z.whipTimer = Math.max(0, z.whipTimer - dt);
-        const w = z.whipTimer / 0.24;
-        z.root.rotation.x = -0.32 * Math.sin(w * Math.PI);
+        const w = z.whipTimer / 0.28;
+        whipAmt = Math.sin(w * Math.PI);
+        z.root.rotation.x = -0.26 * whipAmt;
       } else {
         z.root.rotation.x = 0;
       }
@@ -574,6 +652,7 @@ export class ZombieSwarmManager {
       }
 
       const mySlot = aliveIdx++;
+      let isAttackingNow = false;
 
       // Staggered from bullet hit
       if (z.hitTimer > 0) {
@@ -581,6 +660,7 @@ export class ZombieSwarmManager {
         this.resolveMovement(z.root.position, z.knockVel.x * dt, z.knockVel.z * dt, 0.40);
         z.knockVel.multiplyScalar(Math.exp(-7.5 * dt));
         z.mixer.update(dt);
+        this._applySecondaryBones(z, nowSec, false, whipAmt);
         if (z.hpGroup.visible) z.hpGroup.lookAt(camera.position);
         continue;
       }
@@ -591,27 +671,36 @@ export class ZombieSwarmManager {
       const toPz = playerPos.z - zz;
       const distToPlayer = Math.hypot(toPx, toPz);
 
-      // Rotate smoothly toward player
       const targetYaw = Math.atan2(toPx, toPz);
       let diff = targetYaw - z.root.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      z.root.rotation.y += diff * Math.min(1, dt * 5.5);
+      z.root.rotation.y += diff * Math.min(1, dt * 5.8);
 
-      // Melee Attack Check (coordinated max 3 simultaneous attackers so swarm feels fair!)
+      // Melee Attack synchronized directly to the Attack clip's actual claw-swipe apex (~46%)!
       if (!playerDowned && distToPlayer <= z.archetype.attackRange && attackersThisFrame < 3) {
         attackersThisFrame++;
+        isAttackingNow = true;
         this._setAnim(z, "Attack", 0.16);
-        z.attackCooldown -= dt;
-        if (z.attackCooldown <= 0) {
-          if (this.onPlayerHit) this.onPlayerHit(z.archetype.damage, z.root.position);
-          z.attackCooldown = 1.15 + Math.random() * 0.25;
+        const act = z.actions.Attack;
+        if (act) {
+          const atkSpeed =
+            z.archetypeKey === "runner" ? 1.28 : z.archetypeKey === "brute" ? 0.82 : 1.04;
+          act.setEffectiveTimeScale(atkSpeed);
+          const dur = act.getClip().duration || 1.333;
+          const phase = (act.time % dur) / dur;
+          if (phase < z.lastAttackPhase) z.attackHitDone = false; // new swing loop started
+          if (!z.attackHitDone && phase >= 0.44 && phase <= 0.68) {
+            z.attackHitDone = true;
+            if (this.onPlayerHit) this.onPlayerHit(z.archetype.damage, z.root.position);
+          }
+          z.lastAttackPhase = phase;
         }
       } else {
-        z.attackCooldown = Math.min(z.attackCooldown, 0.42);
+        z.attackHitDone = false;
+        z.lastAttackPhase = 0;
 
-        // ── Boids Swarm Flank-Ring Goal ──
-        // When approaching within 6m with multiple zombies, spread around an encirclement ring!
+        // Boids Swarm Flank-Ring Goal
         let goalX = playerPos.x;
         let goalZ = playerPos.z;
         if (aliveCount > 1 && distToPlayer > 1.9 && distToPlayer < 6.5) {
@@ -627,7 +716,7 @@ export class ZombieSwarmManager {
         dirX /= gLen;
         dirZ /= gLen;
 
-        // ── Boids Separation (Zero-Allocation O(N^2) push-apart so zombies never stack!) ──
+        // Boids Separation
         let sepX = 0;
         let sepZ = 0;
         const sepRadius = 1.02;
@@ -644,13 +733,12 @@ export class ZombieSwarmManager {
           }
         }
 
-        // ── Anti-Stuck Obstacle Tangent Detour ──
+        // Anti-Stuck Obstacle Tangent Detour
         z.stuckCheckTimer -= dt;
         if (z.stuckCheckTimer <= 0) {
           const moved = Math.hypot(zx - z.lastCheckX, zz - z.lastCheckZ);
           if (moved < 0.12 && distToPlayer > 2.2) {
             z.detourTimer = 1.0;
-            // Occasionally flip detour side if still wedged
             if (Math.random() < 0.35) z.detourSide *= -1;
           }
           z.lastCheckX = zx;
@@ -660,7 +748,6 @@ export class ZombieSwarmManager {
 
         if (z.detourTimer > 0) {
           z.detourTimer -= dt;
-          // Perpendicular steering around crate/column
           const perpX = -dirZ * z.detourSide;
           const perpZ = dirX * z.detourSide;
           dirX = dirX * 0.25 + perpX * 0.95;
@@ -675,11 +762,26 @@ export class ZombieSwarmManager {
 
         const isAggressive = z.alerted || distToPlayer <= 5.8;
         const speed = isAggressive ? z.archetype.walkSpeed : z.archetype.shambleSpeed;
-        this._setAnim(z, isAggressive ? "Walk" : "Shamble", 0.24);
+        const clipName = isAggressive ? "Walk" : "Shamble";
+        this._setAnim(z, clipName, 0.24);
+
+        // Archetype-tuned gait cadence (frantic Runners, heavy stomping Brutes, uneven Shamblers!)
+        const gaitAct = z.actions[clipName];
+        if (gaitAct) {
+          const baseScale =
+            z.archetypeKey === "runner"
+              ? 1.52
+              : z.archetypeKey === "brute"
+                ? 0.72
+                : isAggressive
+                  ? 1.05
+                  : 0.92;
+          gaitAct.setEffectiveTimeScale(baseScale * z.speedJitter);
+        }
 
         this.resolveMovement(z.root.position, moveX * speed * dt, moveZ * speed * dt, 0.38 * z.archetype.scale);
 
-        // Puddle footstep ripples (throttled per zombie for 60fps performance!)
+        // Puddle footstep ripples
         z.splashTimer -= dt;
         if (dripsEnabled && z.splashTimer <= 0) {
           for (const p of this.warehouse.puddles) {
@@ -693,6 +795,7 @@ export class ZombieSwarmManager {
       }
 
       z.mixer.update(dt);
+      this._applySecondaryBones(z, nowSec, isAttackingNow, whipAmt);
       if (z.hpGroup.visible) z.hpGroup.lookAt(camera.position);
     }
 
