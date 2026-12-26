@@ -663,6 +663,91 @@ def build_hardhat():
     save_and_export("hardhat")
 
 
+def build_shipping_container():
+    clear_scene()
+    m_body  = make_mat("ContainerPaint", (0.12, 0.24, 0.30), roughness=0.58, metallic=0.52)
+    m_frame = make_mat("ContainerFrame", (0.09, 0.16, 0.21), roughness=0.50, metallic=0.72)
+    m_steel = make_mat("LockSteel",      (0.32, 0.34, 0.36), roughness=0.38, metallic=0.88)
+
+    # 20ft ISO shipping container scaled cleanly for tactical warehouse dockyard: 4.8m x 2.2m x 2.35m (grounded Z=0)
+    add_box("ContainerCore", (0, 0, 1.18), (4.68, 2.10, 2.26), m_body)
+    # Heavy outer steel rail frames & corner castings
+    for x in (-2.36, 2.36):
+        for y in (-1.06, 1.06):
+            add_box(f"CornerPost_{x}_{y}", (x, y, 1.18), (0.14, 0.14, 2.36), m_frame, bevel=0.01)
+    for z in (0.06, 2.30):
+        for y in (-1.06, 1.06):
+            add_box(f"LongRail_{z}_{y}", (0, y, z), (4.84, 0.12, 0.12), m_frame, bevel=0.008)
+        for x in (-2.36, 2.36):
+            add_box(f"EndRail_{z}_{x}", (x, 0, z), (0.12, 2.24, 0.12), m_frame, bevel=0.008)
+    # Corrugated vertical ribs along both long sides
+    for i in range(13):
+        rx = -2.04 + i * 0.34
+        add_box(f"RibF_{i}", (rx, -1.07, 1.18), (0.14, 0.05, 2.12), m_body)
+        add_box(f"RibB_{i}", (rx,  1.07, 1.18), (0.14, 0.05, 2.12), m_body)
+    # End cargo doors + vertical steel locking bars
+    for dy in (-0.42, -0.14, 0.14, 0.42):
+        add_cyl(f"LockBar_{dy}", (2.40, dy, 1.18), 0.018, 2.08, m_steel, verts=10)
+    save_and_export("shipping_container")
+
+
+def build_dock_bollard():
+    clear_scene()
+    m_iron = make_mat("BollardIron", (0.13, 0.14, 0.15), roughness=0.62, metallic=0.82)
+    m_rope = make_mat("MooringRope", (0.45, 0.37, 0.25), roughness=0.92, metallic=0.0)
+
+    # Heavy cast-iron harbor mooring bollard grounded at Z=0
+    add_box("BasePlate", (0, 0, 0.04), (0.58, 0.58, 0.08), m_iron, bevel=0.012)
+    add_cyl("BollardPost", (0, 0, 0.32), 0.14, 0.52, m_iron, verts=20)
+    add_cyl("BollardCap", (0, 0, 0.58), 0.19, 0.11, m_iron, verts=20)
+    add_cyl("CrossHorn", (0, 0, 0.48), 0.055, 0.52, m_iron, rot=(0, math.radians(90), 0), verts=14)
+    # Coiled mooring rope wrapped around the neck
+    for rz in (0.13, 0.19, 0.25):
+        add_torus(f"RopeCoil_{rz}", (0, 0, rz), 0.175, 0.032, m_rope)
+    save_and_export("dock_bollard")
+
+
+def build_dock_lamp():
+    clear_scene()
+    m_pole = make_mat("DockPoleSteel", (0.14, 0.16, 0.18), roughness=0.52, metallic=0.80)
+    m_bulb = make_mat("SodiumBulb", (1.0, 0.78, 0.42), roughness=0.15, metallic=0.0, emission=(1.0, 0.72, 0.32), emission_strength=5.2)
+
+    # 5.4m tall industrial harbor floodlight pole grounded at Z=0
+    add_cyl("PoleBase", (0, 0, 0.25), 0.18, 0.50, m_pole, verts=16)
+    add_cyl("PoleShaft", (0, 0, 2.75), 0.085, 5.20, m_pole, verts=16)
+    add_box("ArmBracket", (0.55, 0, 5.20), (1.15, 0.08, 0.08), m_pole, rot=(0, math.radians(-10), 0), bevel=0.008)
+    add_box("LampHood", (1.05, 0, 5.28), (0.58, 0.34, 0.14), m_pole, bevel=0.012)
+    add_box("LampLens", (1.05, 0, 5.19), (0.48, 0.26, 0.04), m_bulb)
+    save_and_export("dock_lamp")
+
+
+def build_dock_barge():
+    clear_scene()
+    m_hull  = make_mat("BargeHull",  (0.16, 0.14, 0.14), roughness=0.72, metallic=0.55)
+    m_trim  = make_mat("BargeRed",   (0.38, 0.10, 0.09), roughness=0.68, metallic=0.35)
+    m_deck  = make_mat("BargeDeck",  (0.24, 0.22, 0.20), roughness=0.82, metallic=0.25)
+    m_cabin = make_mat("CabinSteel", (0.46, 0.48, 0.50), roughness=0.60, metallic=0.35)
+    m_glass = make_mat("CabinGlass", (0.10, 0.18, 0.22), roughness=0.12, metallic=0.40, emission=(0.95, 0.68, 0.32), emission_strength=1.2)
+    m_nav_r = make_mat("NavRed",     (1.0, 0.15, 0.10), roughness=0.1, metallic=0.0, emission=(1.0, 0.18, 0.10), emission_strength=4.8)
+    m_nav_g = make_mat("NavGreen",   (0.12, 1.0, 0.42), roughness=0.1, metallic=0.0, emission=(0.15, 1.0, 0.45), emission_strength=4.8)
+
+    # Industrial harbor utility tug/workboat (~8.5m long, waterline at Z=0)
+    add_box("HullLower", (0, 0, -0.15), (2.75, 7.6, 1.10), m_trim, bevel=0.18)
+    add_box("HullUpper", (0, 0, 0.55),  (2.90, 8.2, 0.72), m_hull, bevel=0.12)
+    add_box("DeckPlate", (0, 0, 0.92),  (2.55, 7.6, 0.08), m_deck)
+    # Rubber tire fenders along port side facing pier (-X)
+    for fy in (-2.4, -0.8, 0.8, 2.4):
+        add_torus(f"Fender_{fy}", (-1.48, fy, 0.48), 0.22, 0.08, m_hull, rot=(0, math.radians(90), 0))
+    # Wheelhouse cabin + warm illuminated bridge windows + mast with red/green nav beacons
+    add_box("Wheelhouse", (0, -1.5, 1.85), (1.85, 2.20, 1.80), m_cabin, bevel=0.06)
+    add_box("CabinRoof",  (0, -1.5, 2.80), (2.05, 2.45, 0.12), m_hull, bevel=0.03)
+    add_box("BridgeGlass", (0, -1.5, 2.15), (1.90, 1.75, 0.52), m_glass)
+    add_cyl("Mast", (0, -1.8, 3.65), 0.055, 1.70, m_hull, verts=12)
+    add_sphere("PortNavLight", (-0.98, -1.5, 2.95), 0.08, m_nav_r)
+    add_sphere("StbdNavLight", ( 0.98, -1.5, 2.95), 0.08, m_nav_g)
+    save_and_export("dock_barge")
+
+
 if __name__ == "__main__":
     print(f"Blender 5.3+ Upgraded Asset Pipeline -> {OUT_DIR}")
     build_crate()
@@ -674,4 +759,8 @@ if __name__ == "__main__":
     build_rack_shelf()
     build_breaker_box()
     build_hardhat()
-    print("All warehouse & prop GLB assets exported successfully!")
+    build_shipping_container()
+    build_dock_bollard()
+    build_dock_lamp()
+    build_dock_barge()
+    print("All warehouse & harbor dock GLB assets exported successfully!")

@@ -45,7 +45,7 @@ const ARCHETYPES = {
   },
 };
 
-// Perimeter warehouse spawn points (all safely clear of crates, columns & walls)
+// Warehouse interior + Outside Harbor Docks & Pier spawn points
 const SPAWN_POINTS = [
   { x: 5.2, z: -6.2 },
   { x: -5.4, z: -6.2 },
@@ -57,6 +57,12 @@ const SPAWN_POINTS = [
   { x: 2.2, z: 6.4 },
   { x: -4.2, z: 6.4 },
   { x: 6.2, z: 6.0 },
+  // Outside Harbor Dockyard & Timber Pier spawns!
+  { x: 14.8, z: 1.8 },
+  { x: 15.6, z: -2.8 },
+  { x: 20.4, z: 3.6 },
+  { x: 22.4, z: -1.6 },
+  { x: 21.8, z: 5.0 },
 ];
 
 // Shared geometries & pre-allocated scratch math (zero per-frame GC!)
@@ -782,10 +788,17 @@ export class ZombieSwarmManager {
         z.attackHitDone = false;
         z.lastAttackPhase = 0;
 
-        // Boids Swarm Flank-Ring Goal
+        // Smart Indoor <-> Outdoor Doorway Funneling!
+        // If zombie and player are on opposite sides of the East Warehouse Wall (x = 11.0),
+        // steer cleanly through the wide 5.6m open loading bay doorway (z ∈ [-2.8, +2.8])!
+        const zInside = zx < 10.6;
+        const pInside = playerPos.x < 10.6;
         let goalX = playerPos.x;
         let goalZ = playerPos.z;
-        if (aliveCount > 1 && distToPlayer > 1.9 && distToPlayer < 6.5) {
+        if (zInside !== pInside && (Math.abs(zz) > 2.2 || Math.abs(playerPos.z) > 2.2)) {
+          goalX = 11.0;
+          goalZ = THREE.MathUtils.clamp(playerPos.z, -1.7, 1.7);
+        } else if (aliveCount > 1 && distToPlayer > 1.9 && distToPlayer < 6.5) {
           const angle = (mySlot / aliveCount) * Math.PI * 2 + z.id * 0.4;
           const ringR = 1.45;
           goalX = playerPos.x + Math.cos(angle) * ringR;

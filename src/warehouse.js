@@ -257,10 +257,63 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   westWall.castShadow = true;
   scene.add(westWall);
 
-  const eastWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, 1.2, D)), corrugatedMat);
-  eastWall.position.set(W / 2, 0.6, 0);
-  eastWall.receiveShadow = true;
-  scene.add(eastWall);
+  // East Wall with WIDE OPEN 5.6m Loading Bay Outlet (z = -2.8 to +2.8) leading out to the Harbor Docks!
+  const eastWallN = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, H, 6.2)), corrugatedMat);
+  eastWallN.position.set(W / 2, H / 2, -5.9);
+  eastWallN.receiveShadow = true;
+  eastWallN.castShadow = true;
+  scene.add(eastWallN);
+  addCollider(W / 2, -5.9, 0.28, 3.12);
+
+  const eastWallS = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, 1.55, 6.2)), corrugatedMat);
+  eastWallS.position.set(W / 2, 0.775, 5.9);
+  eastWallS.receiveShadow = true;
+  eastWallS.castShadow = true;
+  scene.add(eastWallS);
+  addCollider(W / 2, 5.9, 0.28, 3.12);
+
+  // Loading bay doorway steel jambs, overhead lintel + partially rolled-up shutter & glowing green EXIT sign
+  const doorHeaderGroup = new THREE.Group();
+  const shutterMat = pbr.createSet("rust_metal", {
+    scannedName: "rust_metal_scanned",
+    scannedRepeatX: 3.0,
+    scannedRepeatY: 1.0,
+    scannedMetalness: 0.65,
+    repeatX: 2.5,
+    repeatY: 1.0,
+    normalScale: 1.1,
+  });
+  const doorLintel = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.55, 1.45, 5.9)), shutterMat);
+  doorLintel.position.set(W / 2, H - 0.725, 0);
+  doorLintel.castShadow = true;
+  doorHeaderGroup.add(doorLintel);
+
+  // Yellow/black clearance bar right under the rolled-up shutter
+  const exitSignMat = new THREE.MeshStandardMaterial({
+    color: 0x10b981,
+    emissive: new THREE.Color(0x10e890),
+    emissiveIntensity: 3.2,
+    roughness: 0.25,
+  });
+  const exitSignMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 0.92), exitSignMat);
+  exitSignMesh.position.set(W / 2 - 0.28, 3.85, 0);
+  doorHeaderGroup.add(exitSignMesh);
+  const exitSignOuter = exitSignMesh.clone();
+  exitSignOuter.position.set(W / 2 + 0.28, 3.85, 0);
+  doorHeaderGroup.add(exitSignOuter);
+  scene.add(doorHeaderGroup);
+
+  const exitSignLight = new THREE.PointLight(0x22f09a, 8, 7.5, 1.7);
+  exitSignLight.position.set(W / 2 - 0.55, 3.65, 0);
+  scene.add(exitSignLight);
+
+  for (const jz of [-2.85, 2.85]) {
+    const jamb = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.46, H, 0.22)), rustMetalMat);
+    jamb.position.set(W / 2, H / 2, jz);
+    jamb.castShadow = true;
+    jamb.receiveShadow = true;
+    scene.add(jamb);
+  }
 
   const southWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(W, 0.85, 0.35)), corrugatedMat);
   southWall.position.set(0, 0.425, D / 2);
@@ -314,6 +367,19 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   westStripe.position.set(-8.85, 0.008, 0.25);
   westStripe.receiveShadow = true;
   decorGroup.add(westStripe);
+
+  // Loading Bay Outlet Threshold Stripe leading out to the Harbor Docks
+  const bayStripeTex = hazardTex.clone();
+  bayStripeTex.needsUpdate = true;
+  bayStripeTex.repeat.set(3.0, 1);
+  const bayHazardMat = hazardMat.clone();
+  bayHazardMat.map = bayStripeTex;
+  const bayStripe = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.34), bayHazardMat);
+  bayStripe.rotation.x = -Math.PI / 2;
+  bayStripe.rotation.z = Math.PI / 2;
+  bayStripe.position.set(W / 2, 0.009, 0);
+  bayStripe.receiveShadow = true;
+  decorGroup.add(bayStripe);
 
   // Dark vertical damp water-leak stains streaking down the North corrugated wall
   const leakStainTex = createRadialSoftTexture(8, 10, 12, 0.82);
@@ -1045,6 +1111,323 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   const hemiLight = new THREE.HemisphereLight(0x455d73, 0x13161b, 0.42);
   scene.add(hemiLight);
 
+  // ── 9. OUTSIDE HARBOR DOCKS, TIMBER PIER, ANIMATED GLSL SEA & WORKBOAT ─────
+  const docksGroup = new THREE.Group();
+
+  // 9a. Concrete Loading Apron outside the Warehouse Outlet (x: 11.0 -> 17.6, z: -10 -> +10)
+  const apronMat = pbr.createSet("concrete", {
+    scannedName: "concrete_scanned",
+    scannedRepeatX: 2.2,
+    scannedRepeatY: 4.8,
+    scannedMetalness: 0.0,
+    repeatX: 2.0,
+    repeatY: 4.2,
+    normalScale: 1.25,
+    roughness: 1.0,
+    metalness: 0.0,
+    aoIntensity: 1.15,
+  });
+  const dockApron = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(6.6, 1.8, 20.0)), apronMat);
+  dockApron.position.set(14.3, -0.9, 0);
+  dockApron.receiveShadow = true;
+  docksGroup.add(dockApron);
+
+  // Seawall yellow/black safety stripe running along the concrete quay edge
+  const seawallStripe = new THREE.Mesh(new THREE.PlaneGeometry(18.0, 0.28), westHazardMat);
+  seawallStripe.rotation.x = -Math.PI / 2;
+  seawallStripe.rotation.z = Math.PI / 2;
+  seawallStripe.position.set(17.25, 0.009, 0);
+  seawallStripe.receiveShadow = true;
+  decorGroup.add(seawallStripe);
+
+  // 9b. Weathered Timber Harbor Pier extending out over the sea (x: 17.5 -> 25.2, z: -7.5 -> +7.5)
+  const pierWoodMat = pbr.createSet("wood", {
+    repeatX: 4.0,
+    repeatY: 7.5,
+    normalScale: 1.35,
+    roughness: 1.0,
+    metalness: 0.0,
+    aoIntensity: 1.1,
+    color: 0xb8a894,
+  });
+  const pierDeck = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(7.7, 0.26, 15.0)), pierWoodMat);
+  pierDeck.position.set(21.35, -0.13, 0);
+  pierDeck.receiveShadow = true;
+  pierDeck.castShadow = true;
+  docksGroup.add(pierDeck);
+
+  // Heavy dark timber bumper curbs along the outer edges of the pier
+  const curbTimberMat = new THREE.MeshStandardMaterial({ color: 0x3b2e22, roughness: 0.88, metalness: 0.05 });
+  const pierCurbE = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.20, 15.0), curbTimberMat);
+  pierCurbE.position.set(25.08, 0.08, 0);
+  pierCurbE.castShadow = true;
+  pierCurbE.receiveShadow = true;
+  docksGroup.add(pierCurbE);
+
+  for (const pz of [-7.38, 7.38]) {
+    const pierCurbSide = new THREE.Mesh(new THREE.BoxGeometry(7.7, 0.20, 0.24), curbTimberMat);
+    pierCurbSide.position.set(21.35, 0.08, pz);
+    pierCurbSide.castShadow = true;
+    pierCurbSide.receiveShadow = true;
+    docksGroup.add(pierCurbSide);
+  }
+
+  // Heavy weathered wooden pier pilings tucked cleanly beneath the timber deck down into the sea!
+  const pilingGeom = new THREE.CylinderGeometry(0.22, 0.25, 3.6, 12);
+  const pilingMat = new THREE.MeshStandardMaterial({ color: 0x26201b, roughness: 0.86, metalness: 0.05 });
+  for (const px of [18.1, 21.4, 24.8]) {
+    for (const pz of [-7.1, -2.5, 2.5, 7.1]) {
+      const piling = new THREE.Mesh(pilingGeom, pilingMat);
+      piling.position.set(px, -1.94, pz);
+      piling.castShadow = true;
+      docksGroup.add(piling);
+    }
+  }
+
+  // 9c. Dockyard Blender Props: Shipping Container, Bollards, Dock Lamps, Barrels & Crates
+  if (loadedProps.shippingContainer) {
+    const cont = loadedProps.shippingContainer.clone(true);
+    cont.position.set(14.3, 0, -6.4);
+    cont.rotation.y = 0.08;
+    cont.traverse((c) => {
+      if (c.isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+        pbr.registerModelMaterial(c.material);
+      }
+    });
+    docksGroup.add(cont);
+    addCollider(14.3, -6.4, 2.48, 1.18);
+  }
+
+  // Extra outdoor cargo crates & barrels near the dock apron for cover
+  if (loadedProps.crate) {
+    for (const c of [
+      { x: 14.0, z: 6.4, s: 1.15, ry: -0.2 },
+      { x: 15.2, z: 6.6, s: 1.0, ry: 0.35 },
+      { x: 19.6, z: -5.4, s: 1.05, ry: 0.15 },
+    ]) {
+      const clone = loadedProps.crate.clone(true);
+      mapPropMaterials(clone, { CrateWood: woodMat, CrateMetal: rustMetalMat });
+      clone.scale.setScalar(c.s);
+      clone.position.set(c.x, 0, c.z);
+      clone.rotation.y = c.ry;
+      docksGroup.add(clone);
+      addCollider(c.x, c.z, c.s * 0.54, c.s * 0.54);
+    }
+  }
+
+  if (loadedProps.phBarrel) {
+    for (const b of [
+      { x: 16.4, z: 5.8, ry: 0.6 },
+      { x: 20.6, z: -5.6, ry: 1.7 },
+    ]) {
+      const clone = loadedProps.phBarrel.clone(true);
+      registerPhotogrammetryProp(clone);
+      clone.position.set(b.x, 0, b.z);
+      clone.rotation.y = b.ry;
+      docksGroup.add(clone);
+      addCollider(b.x, b.z, 0.36, 0.36);
+    }
+  }
+
+  // Cast-iron mooring bollards along the seaward pier edge
+  if (loadedProps.dockBollard) {
+    for (const bz of [-5.8, 0.0, 5.8]) {
+      const bol = loadedProps.dockBollard.clone(true);
+      bol.position.set(24.45, 0, bz);
+      bol.traverse((c) => {
+        if (c.isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+          pbr.registerModelMaterial(c.material);
+        }
+      });
+      docksGroup.add(bol);
+      addCollider(24.45, bz, 0.34, 0.34);
+    }
+  }
+
+  // Tall Harbor Sodium Floodlight Poles illuminating the docks & sea!
+  const dockLampSpots = [];
+  const dockLampPositions = [
+    { x: 17.8, z: -7.1, ry: Math.PI * 0.25 },
+    { x: 23.8, z: 6.7, ry: -Math.PI * 0.72 },
+  ];
+  for (const dl of dockLampPositions) {
+    if (loadedProps.dockLamp) {
+      const pole = loadedProps.dockLamp.clone(true);
+      pole.position.set(dl.x, 0, dl.z);
+      pole.rotation.y = dl.ry;
+      pole.traverse((c) => {
+        if (c.isMesh) {
+          c.castShadow = true;
+          if (!c.material?.name?.includes("SodiumBulb")) pbr.registerModelMaterial(c.material);
+        }
+      });
+      docksGroup.add(pole);
+      addCollider(dl.x, dl.z, 0.24, 0.24);
+    }
+
+    const dSpot = new THREE.SpotLight(0xffb45c, 54, 26, Math.PI / 2.1, 0.92, 1.35);
+    dSpot.position.set(dl.x + Math.cos(dl.ry) * 0.9, 5.05, dl.z - Math.sin(dl.ry) * 0.9);
+    dSpot.target.position.set(dl.x + Math.cos(dl.ry) * 2.5, 0, dl.z - Math.sin(dl.ry) * 2.5);
+    dSpot.castShadow = false; // keep shadow budget fast (3 shadow lights total!)
+    docksGroup.add(dSpot);
+    docksGroup.add(dSpot.target);
+    dockLampSpots.push(dSpot);
+
+    const dShaftMat = createVolumetricBeamMaterial(0xffaa50, 0.13);
+    volMaterials.push(dShaftMat);
+    const dShaft = new THREE.Mesh(new THREE.ConeGeometry(3.2, 5.1, 28, 1, true), dShaftMat);
+    dShaft.position.set(dSpot.position.x, 2.5, dSpot.position.z);
+    docksGroup.add(dShaft);
+    overheadShafts.push(dShaft);
+  }
+
+  // Cool Moonlit Harbor Directional Rim Light casting dramatic nighttime atmosphere over the docks & sea
+  const moonLight = new THREE.DirectionalLight(0x7aa8db, 0.75);
+  moonLight.position.set(34, 22, -16);
+  docksGroup.add(moonLight);
+
+  // 9d. Moored Harbor Workboat / Barge bobbing gently on the waves right alongside the pier!
+  let dockBarge = null;
+  if (loadedProps.dockBarge) {
+    dockBarge = loadedProps.dockBarge.clone(true);
+    dockBarge.position.set(27.4, -0.62, -1.2);
+    dockBarge.traverse((c) => {
+      if (c.isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+        if (
+          !c.material?.name?.includes("Nav") &&
+          !c.material?.name?.includes("Glass")
+        ) {
+          pbr.registerModelMaterial(c.material);
+        }
+      }
+    });
+    docksGroup.add(dockBarge);
+
+    // Warm cabin glow light from the moored boat onto the pier & water
+    const boatLight = new THREE.PointLight(0xffa44a, 14, 14, 1.5);
+    boatLight.position.set(26.2, 1.5, -2.6);
+    docksGroup.add(boatLight);
+  }
+
+  // 9e. Custom GLSL Animated Harbor Sea (3D Rolling Waves + Shoreline Foam + Moon/Sodium Glints!)
+  const seaMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      tNormal: { value: waterNormal },
+      uFogColor: { value: new THREE.Color(0x0a0e13) },
+      uFogDensity: { value: 0.017 },
+      uMoonDir: { value: new THREE.Vector3(0.65, 0.55, -0.45).normalize() },
+      uDockLamp1: { value: new THREE.Vector3(18.5, 5.0, -6.5) },
+      uDockLamp2: { value: new THREE.Vector3(23.2, 5.0, 6.0) },
+      uBoatLight: { value: new THREE.Vector3(26.2, 1.8, -2.5) },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying float vWaveH;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        // Multi-directional rolling harbor swells
+        float w1 = sin(wp.x * 0.42 + uTime * 1.15 + wp.z * 0.16) * 0.14;
+        float w2 = cos(wp.z * 0.58 - uTime * 0.92 + wp.x * 0.22) * 0.10;
+        float w3 = sin((wp.x - wp.z) * 0.85 + uTime * 1.55) * 0.05;
+        float h = w1 + w2 + w3;
+        wp.y += h;
+        vWaveH = h;
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform sampler2D tNormal;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform vec3 uMoonDir;
+      uniform vec3 uDockLamp1;
+      uniform vec3 uDockLamp2;
+      uniform vec3 uBoatLight;
+
+      varying vec3 vWorldPos;
+      varying float vWaveH;
+
+      vec3 calcLampSpec(vec3 wp, vec3 N, vec3 V, vec3 lampPos, vec3 lampCol, float strength) {
+        vec3 toL = lampPos - wp;
+        float dist = length(toL);
+        vec3 L = toL / max(dist, 0.001);
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), 48.0);
+        float atten = 1.0 / (1.0 + 0.018 * dist * dist);
+        return lampCol * spec * atten * strength;
+      }
+
+      void main() {
+        // Dual-scrolling high-detail water capillary ripples
+        vec2 uv1 = vWorldPos.xz * 0.13 + vec2(uTime * 0.032, uTime * 0.020);
+        vec2 uv2 = vWorldPos.xz * 0.21 - vec2(uTime * 0.024, -uTime * 0.030);
+        vec3 n1 = texture2D(tNormal, uv1).xyz * 2.0 - 1.0;
+        vec3 n2 = texture2D(tNormal, uv2).xyz * 2.0 - 1.0;
+        vec3 N = normalize(vec3((n1.x + n2.x) * 0.34, 1.0, (n1.y + n2.y) * 0.34));
+
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = 0.06 + 0.88 * pow(1.0 - ndotv, 3.6);
+
+        // Deep cold industrial harbor sea palette
+        vec3 deepSea = vec3(0.012, 0.034, 0.050);
+        vec3 moonSky = vec3(0.11, 0.20, 0.30);
+        vec3 col = mix(deepSea, moonSky, fresnel);
+
+        // Subtle crest illumination
+        col += vec3(0.015, 0.035, 0.045) * smoothstep(-0.1, 0.22, vWaveH);
+
+        // Moonlit specular shimmer path across the rolling sea
+        vec3 Hmoon = normalize(uMoonDir + V);
+        float moonSpec = pow(max(dot(N, Hmoon), 0.0), 96.0);
+        col += vec3(0.55, 0.72, 0.92) * moonSpec * 0.9;
+
+        // Warm sodium harbor lamp & moored workboat reflections shimmering on the water!
+        col += calcLampSpec(vWorldPos, N, V, uDockLamp1, vec3(1.0, 0.68, 0.30), 2.8);
+        col += calcLampSpec(vWorldPos, N, V, uDockLamp2, vec3(1.0, 0.68, 0.30), 2.8);
+        col += calcLampSpec(vWorldPos, N, V, uBoatLight, vec3(1.0, 0.50, 0.22), 2.2);
+
+        // Animated white shoreline foam lapping along the concrete seawall (x ≈ 17.5) & pier perimeter!
+        float waveRipple = sin(vWorldPos.z * 1.4 + uTime * 2.4 + n1.x * 4.0) * 0.16;
+        float wallDist = abs(vWorldPos.x - 17.55 + waveRipple);
+        float wallFoam = smoothstep(0.55, 0.0, wallDist) * step(17.1, vWorldPos.x);
+
+        // Foam lapping along the outer pier edges (x ≈ 25.2 and z ≈ ±7.5)
+        vec2 pierD = abs(vWorldPos.xz - vec2(21.35, 0.0)) - vec2(3.85, 7.5);
+        float pierEdge = abs(length(max(pierD, 0.0)) + min(max(pierD.x, pierD.y), 0.0) + waveRipple * 0.6);
+        float pierFoam = smoothstep(0.45, 0.0, pierEdge) * smoothstep(17.4, 18.2, vWorldPos.x);
+
+        float foam = clamp(max(wallFoam, pierFoam) * (0.45 + 0.55 * smoothstep(-0.15, 0.25, n2.x)), 0.0, 0.82);
+        col = mix(col, vec3(0.62, 0.74, 0.82), foam * 0.65);
+
+        // Seamless exponential harbor night fog fade into distant horizon
+        float camDist = length(cameraPosition - vWorldPos);
+        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * camDist * camDist);
+        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+
+  const seaGeom = new THREE.PlaneGeometry(66, 96, 84, 112);
+  seaGeom.rotateX(-Math.PI / 2);
+  const seaMesh = new THREE.Mesh(seaGeom, seaMat);
+  seaMesh.position.set(48.5, -0.78, 0);
+  docksGroup.add(seaMesh);
+
+  scene.add(docksGroup);
+
   // ── 9. Per-Frame Water, Drip, Ripple, Dust & Flicker Update ─────────────────
   let ripplesActive = true;
   let emergencyActive = true;
@@ -1058,6 +1441,14 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
 
     planarReflector.material.uniforms.uTime.value = elapsed;
     planarReflector.material.uniforms.uRipplesOn.value = ripplesActive ? 1.0 : 0.0;
+    seaMat.uniforms.uTime.value = elapsed;
+
+    // Gently bob & pitch the moored harbor workboat on the rolling sea swells!
+    if (dockBarge) {
+      dockBarge.position.y = -0.62 + Math.sin(elapsed * 1.15) * 0.11;
+      dockBarge.rotation.z = Math.sin(elapsed * 0.92 + 0.6) * 0.045;
+      dockBarge.rotation.x = Math.cos(elapsed * 0.78) * 0.025;
+    }
 
     if (ripplesActive) {
       waterNormal.offset.x = (elapsed * 0.042) % 1;
@@ -1171,8 +1562,28 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     }
   }
 
+  /**
+   * 3-zone playable clamping: Warehouse Interior -> Dock Concrete Apron -> Timber Harbor Pier
+   * (Prevents Soldier & Zombies from ever falling off the pier into the sea while letting them
+   *  move freely through the open 5.6m loading bay outlet at x = +11.0!)
+   */
+  function clampPlayablePosition(pos, radius = 0.42) {
+    pos.x = THREE.MathUtils.clamp(pos.x, -W / 2 + 0.65, 24.55 - radius);
+    if (pos.x <= W / 2 - 0.1) {
+      // Inside Warehouse
+      pos.z = THREE.MathUtils.clamp(pos.z, -D / 2 + 0.65, D / 2 - 0.65);
+    } else if (pos.x <= 17.55) {
+      // Outside Concrete Dock Apron
+      pos.z = THREE.MathUtils.clamp(pos.z, -9.3 + radius, 9.3 - radius);
+    } else {
+      // Timber Harbor Pier extending over the sea
+      pos.z = THREE.MathUtils.clamp(pos.z, -7.05 + radius, 7.05 - radius);
+    }
+  }
+
   return {
     bounds: { halfW: W / 2 - 0.7, halfD: D / 2 - 0.7 },
+    clampPlayablePosition,
     colliders,
     puddles,
     spawnRipple,
@@ -1185,18 +1596,21 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     setOverheadVisible(v) {
       overheadActive = v;
       for (const l of overheadLights) l.visible = v;
+      for (const l of dockLampSpots) l.visible = v;
       for (const entry of overheadTubeMats) entry.mat.emissiveIntensity = v ? entry.baseIntensity : 0.0;
       for (const s of overheadShafts) s.visible = v && fogActive;
     },
     setEmergencyVisible(v) {
       emergencyActive = v;
       emergencyLight.visible = v;
+      exitSignLight.visible = v;
       if (emergencyLensMat) emergencyLensMat.emissiveIntensity = v ? 3.0 : 0.0;
     },
     setFogVisible(v) {
       fogActive = v;
       dustPoints.visible = v;
       mistGroup.visible = v;
+      seaMat.uniforms.uFogDensity.value = v ? 0.017 : 0.0;
       for (const s of overheadShafts) s.visible = v && overheadActive;
     },
     setPuddlesVisible(v) {
@@ -1218,9 +1632,9 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       for (const l of overheadLights) l.castShadow = v;
     },
     setTopDownCutaway(isTopDown) {
-      // Hide mid-room overhead pipe in steep Top-Down 3D so view of characters & puddles is 100% unobstructed
       mainPipe2.visible = !isTopDown;
       crossPipe.visible = !isTopDown;
+      doorHeaderGroup.visible = !isTopDown;
     },
     update,
   };

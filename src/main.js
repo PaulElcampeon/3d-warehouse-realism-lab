@@ -285,6 +285,10 @@ async function init() {
     rackShelfGLTF,
     breakerBoxGLTF,
     hardhatGLTF,
+    shippingContainerGLTF,
+    dockBollardGLTF,
+    dockLampGLTF,
+    dockBargeGLTF,
   ] = await Promise.all([
     loadHDR("/textures/hdri/warehouse.hdr").catch(() => null),
     loadGLB("/models/soldier_online.glb"),
@@ -303,6 +307,10 @@ async function init() {
     loadGLB("/models/rack_shelf.glb"),
     loadGLB("/models/breaker_box.glb"),
     loadGLB("/models/hardhat.glb"),
+    loadGLB("/models/shipping_container.glb"),
+    loadGLB("/models/dock_bollard.glb"),
+    loadGLB("/models/dock_lamp.glb"),
+    loadGLB("/models/dock_barge.glb"),
   ]);
 
   if (hdrTex) {
@@ -332,13 +340,21 @@ async function init() {
       phAmmoBox: phAmmoGLTF.scene,
       rackShelf: rackShelfGLTF.scene,
       breakerBox: breakerBoxGLTF.scene,
+      shippingContainer: shippingContainerGLTF.scene,
+      dockBollard: dockBollardGLTF.scene,
+      dockLamp: dockLampGLTF.scene,
+      dockBarge: dockBargeGLTF.scene,
     },
   });
 
-  // Smooth Circle-vs-AABB collision (shared by Soldier AND entire Zombie Swarm!)
+  // Smooth Circle-vs-AABB collision + 3-zone Warehouse -> Dock Apron -> Harbor Pier clamping!
   function resolveMovement(pos, dx, dz, radius = 0.42) {
-    let nx = THREE.MathUtils.clamp(pos.x + dx, -warehouse.bounds.halfW, warehouse.bounds.halfW);
-    let nz = THREE.MathUtils.clamp(pos.z + dz, -warehouse.bounds.halfD, warehouse.bounds.halfD);
+    pos.x += dx;
+    pos.z += dz;
+    warehouse.clampPlayablePosition(pos, radius);
+
+    let nx = pos.x;
+    let nz = pos.z;
 
     for (const c of warehouse.colliders) {
       const closestX = THREE.MathUtils.clamp(nx, c.minX, c.maxX);
@@ -367,6 +383,7 @@ async function init() {
     }
     pos.x = nx;
     pos.z = nz;
+    warehouse.clampPlayablePosition(pos, radius);
   }
 
   // ─── 1. Online Skinned Soldier + Two-Handed 2-Bone IK Rifle Stance ─────────
@@ -1011,7 +1028,7 @@ async function init() {
       ];
       let chosen = candidates[0];
       for (const cand of candidates) {
-        const cx = THREE.MathUtils.clamp(midX + cand[0], -warehouse.bounds.halfW + 0.6, warehouse.bounds.halfW - 0.6);
+        const cx = THREE.MathUtils.clamp(midX + cand[0], -warehouse.bounds.halfW + 0.6, 26.5);
         const cz = THREE.MathUtils.clamp(midZ + cand[2], -warehouse.bounds.halfD + 0.6, warehouse.bounds.halfD - 0.6);
         const rdx = midX - cx;
         const rdz = midZ - cz;
@@ -1252,6 +1269,19 @@ async function init() {
       syncUI();
       applyAllSettings();
     });
+  });
+
+  document.getElementById("btn-docks").addEventListener("click", () => {
+    // Quick toggle between Inside Warehouse and Outside Harbor Docks Pier!
+    if (operator.position.x < 12.5) {
+      operator.position.set(16.2, 0, 0.2);
+      operator.rotation.y = Math.PI * 0.5;
+      showBanner("HARBOR DOCKS & PIER", 1.2, true);
+    } else {
+      operator.position.set(-3.4, 0, 1.5);
+      operator.rotation.y = Math.PI * 0.65;
+      showBanner("WAREHOUSE INTERIOR", 1.2, true);
+    }
   });
 
   document.getElementById("btn-audio").addEventListener("click", (e) => {
@@ -1613,6 +1643,10 @@ async function init() {
     hudSyncTimer -= dt;
     if (hudSyncTimer <= 0) {
       domSwarmCount.textContent = `${swarm.getActiveAliveCount()}/${MAX_SWARM_POOL}`;
+      const zoneBtn = document.getElementById("btn-docks");
+      if (zoneBtn) {
+        zoneBtn.textContent = operator.position.x < 12.5 ? "Go: Docks →" : "← Warehouse";
+      }
       hudSyncTimer = 0.2;
     }
 
@@ -1726,7 +1760,7 @@ async function init() {
       }
     }
 
-    // 3. Camera Modes
+    // 3. Camera Modes (tracks seamlessly from Warehouse Interior out onto the Harbor Docks & Sea!)
     camShake = Math.max(0, camShake - dt * 1.15);
     camKick.multiplyScalar(Math.exp(-11.0 * dt));
     if (cameraMode === "topdown") {
@@ -1741,8 +1775,8 @@ async function init() {
       const sx = (Math.random() - 0.5) * camShake;
       const sy = (Math.random() - 0.5) * camShake;
       const zTilt = topDownZoom * 0.24;
-      const focusX = operator.position.x * 0.72 + _camLookAhead.x;
-      const focusZ = operator.position.z * 0.72 + _camLookAhead.z - 0.4;
+      const focusX = operator.position.x + _camLookAhead.x;
+      const focusZ = operator.position.z * 0.82 + _camLookAhead.z - 0.3;
 
       _desiredCam.set(focusX + camKick.x + sx, topDownZoom + sy, focusZ + zTilt + camKick.z);
       camera.position.lerp(_desiredCam, 1.0 - Math.exp(-7.5 * dt));
@@ -1761,18 +1795,17 @@ async function init() {
       const sx = (Math.random() - 0.5) * camShake;
       const sy = (Math.random() - 0.5) * camShake;
       const scale = topDownZoom / 14.2;
+      const focusX = operator.position.x + _camLookAhead.x + 0.6;
+      const focusZ = operator.position.z * 0.78 + _camLookAhead.z - 0.5;
+
       _desiredCam.set(
-        operator.position.x * 0.48 + _camLookAhead.x - 0.6 + camKick.x + sx,
+        focusX - 0.6 + camKick.x + sx,
         10.0 * scale + sy,
-        operator.position.z * 0.48 + _camLookAhead.z + 10.0 * scale + camKick.z
+        focusZ + 10.6 * scale + camKick.z
       );
       camera.position.lerp(_desiredCam, 1.0 - Math.exp(-6.5 * dt));
 
-      _lookTarget.set(
-        operator.position.x * 0.58 + _camLookAhead.x * 0.85 + 0.4 + camKick.x * 0.4,
-        0.55,
-        operator.position.z * 0.58 + _camLookAhead.z * 0.85 - 0.6 + camKick.z * 0.4
-      );
+      _lookTarget.set(focusX + camKick.x * 0.4, 0.55, focusZ + camKick.z * 0.4);
       camera.lookAt(_lookTarget);
     } else {
       orbit.update();
