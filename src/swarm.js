@@ -201,6 +201,7 @@ export class ZombieSwarmManager {
     this.zoneTotalEnemies = 0;
     this.pendingSpawns = [];
     this.spawnTimer = 0;
+    this.biomePatrolTimer = 2.0;
     this.totalKills = 0;
     this.manualPreview = false;
     this.previewClip = "Shamble";
@@ -826,6 +827,34 @@ export class ZombieSwarmManager {
           this.zonePhase = "complete";
           this.missionComplete = true;
           if (this.onMissionComplete) this.onMissionComplete();
+        }
+      }
+      // Open-World Biome Patrols when exploring Harborview Town, Blackwood Forest & Frostpeak Snowlands!
+      if (playerPos.z < -13.0) {
+        this.biomePatrolTimer -= dt;
+        if (this.biomePatrolTimer <= 0) {
+          let nearbyCount = 0;
+          for (const z of this.pool) {
+            if (z.active && !z.dead && Math.hypot(z.root.position.x - playerPos.x, z.root.position.z - playerPos.z) < 28) {
+              nearbyCount++;
+            }
+          }
+          if (nearbyCount < 3) {
+            const ang = Math.random() * Math.PI * 2;
+            const dist = 13.5 + Math.random() * 6.5;
+            const sx = THREE.MathUtils.clamp(playerPos.x + Math.cos(ang) * dist, -70, 50);
+            const sz = THREE.MathUtils.clamp(playerPos.z + Math.sin(ang) * dist, -92, -13.0);
+            const isSnow = sz < -39 && sx > -6;
+            const isForest = sz < -39 && sx <= -6;
+            const type = isSnow
+              ? Math.random() < 0.35 ? "brute" : "shambler"
+              : isForest
+                ? Math.random() < 0.55 ? "runner" : "shambler"
+                : Math.random() < 0.35 ? "runner" : "shambler";
+            const spawned = this.spawnOne(type, playerPos, { x: sx, z: sz });
+            if (spawned) spawned.alerted = true;
+          }
+          this.biomePatrolTimer = 4.2;
         }
       }
     }

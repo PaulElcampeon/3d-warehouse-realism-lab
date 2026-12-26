@@ -15,6 +15,7 @@ import {
   buildWarehouseEnvMap,
   createVolumetricBeamMaterial,
 } from "./warehouse.js";
+import { buildProceduralBiomes } from "./biomes.js";
 import { ZombieSwarmManager, MAX_SWARM_POOL, MISSION_ZONES } from "./swarm.js";
 import { VOCABULARY } from "./vocab.js";
 import { sound } from "./audio.js";
@@ -390,6 +391,17 @@ async function init() {
       dockBollard: dockBollardGLTF.scene,
       dockLamp: dockLampGLTF.scene,
       dockBarge: dockBargeGLTF.scene,
+    },
+  });
+
+  // Procedural Multi-Biome Open World: Harborview Town, Blackwood Pine Forest & Frostpeak Snowlands!
+  const biomes = buildProceduralBiomes({
+    scene,
+    pbr,
+    warehouse,
+    isMobile,
+    loadedProps: {
+      phBarrel: phBarrelGLTF.scene,
     },
   });
 
@@ -901,6 +913,7 @@ async function init() {
 
   const noAOHideList = [
     ...warehouse.noAOMeshes,
+    ...biomes.noAOMeshes,
     fxOverlayGroup,
     flashBeam,
     flashStarGroup,
@@ -952,6 +965,7 @@ async function init() {
     operator.position.set(-40.5, 0, 1.2);
     operator.rotation.y = Math.PI * 0.5;
     warehouse.resetStreaming();
+    biomes.updateStreaming(operator.position.x, operator.position.z);
     lastShotYaw = operator.rotation.y;
     holdingShotFacing = true;
     for (const m of soldierMaterials) m.emissive.setRGB(0, 0, 0);
@@ -2091,11 +2105,13 @@ async function init() {
   updatePlayerHUD();
   setCameraMode("topdown");
 
-  // Pre-compile all chunk, zombie & FX shaders once up front to eliminate mid-gameplay freeze spikes!
+  // Pre-compile all chunk, biome, zombie & FX shaders once up front to eliminate mid-gameplay freeze spikes!
   {
     const prevChunkVis = warehouse.worldChunks.map((c) => c.group.visible);
+    const prevBiomeVis = biomes.biomeChunks.map((c) => c.group.visible);
     const prevZombieVis = swarm.pool.map((z) => z.root.visible);
     for (const c of warehouse.worldChunks) c.group.visible = true;
+    for (const c of biomes.biomeChunks) c.group.visible = true;
     for (const z of swarm.pool) z.root.visible = true;
     flashStarGroup.visible = true;
     if (tracers[0]) tracers[0].mesh.visible = true;
@@ -2106,6 +2122,7 @@ async function init() {
     if (impactParticles[0]) impactParticles[0].mesh.visible = true;
     renderer.compile(scene, camera);
     for (let i = 0; i < warehouse.worldChunks.length; i++) warehouse.worldChunks[i].group.visible = prevChunkVis[i];
+    for (let i = 0; i < biomes.biomeChunks.length; i++) biomes.biomeChunks[i].group.visible = prevBiomeVis[i];
     for (let i = 0; i < swarm.pool.length; i++) swarm.pool[i].root.visible = prevZombieVis[i];
     flashStarGroup.visible = false;
     if (tracers[0]) tracers[0].mesh.visible = false;
@@ -2151,25 +2168,64 @@ async function init() {
   let hudSyncTimer = 0;
   let miniMapTimer = 0;
 
-  // 2D Tactical Radar Mini-Map Renderer (all 5 continuous sectors + live loaded vs. dormant chunk streaming state!)
+  // 2D Open-World Multi-Biome Tactical Radar Mini-Map (Forest NW, Snowlands NE, Town Center, Harbor/Warehouse South!)
   function drawMiniMap(mission, elapsed) {
     if (!miniCtx) return;
     const W = miniCanvas.width;
     const H = miniCanvas.height;
-    const mapX = (wx) => ((wx + 44.8) / 89.2) * W;
-    const mapY = (wz) => ((wz + 10.6) / 21.2) * H;
+    // Covers x: -78..+58 (136m), z: -98..+16 (114m)
+    const mapX = (wx) => ((wx + 78.0) / 136.0) * W;
+    const mapY = (wz) => ((wz + 98.0) / 114.0) * H;
 
     // 1. Deep Harbor Ocean Backdrop
     miniCtx.fillStyle = "#081524";
     miniCtx.fillRect(0, 0, W, H);
 
-    // 2. 5 Continuous World Chunks (Bright when STREAMED IN, dimmed/dashed when DORMANT!)
+    // 2. North-West: Blackwood Pine Forest
+    miniCtx.fillStyle = "#123222";
+    miniCtx.fillRect(mapX(-76), mapY(-96), mapX(-6) - mapX(-76), mapY(-39) - mapY(-96));
+
+    // 3. North-East: Frostpeak Snowlands + Frozen Pond + Alpine Lodge
+    miniCtx.fillStyle = "#4d6d8c";
+    miniCtx.fillRect(mapX(-6), mapY(-96), mapX(56) - mapX(-6), mapY(-39) - mapY(-96));
+    miniCtx.fillStyle = "#7dd3fc";
+    miniCtx.beginPath();
+    miniCtx.ellipse(mapX(12), mapY(-64), 10, 5.5, 0, 0, Math.PI * 2);
+    miniCtx.fill();
+    miniCtx.fillStyle = "#fbbf24";
+    miniCtx.fillRect(mapX(26), mapY(-80), 9, 5); // Alpine Lodge
+    // Forest Ranger Cabin + Campfire glow
+    miniCtx.fillStyle = "#fb923c";
+    miniCtx.fillRect(mapX(-52), mapY(-68), 7, 4.5);
+    miniCtx.beginPath();
+    miniCtx.arc(mapX(-42), mapY(-61.5), 2.5, 0, Math.PI * 2);
+    miniCtx.fill();
+
+    // 4. Center: Harborview Town + Paved Roads + Town Buildings
+    miniCtx.fillStyle = "#1c2532";
+    miniCtx.fillRect(mapX(-72), mapY(-39), mapX(52) - mapX(-72), mapY(-9.5) - mapY(-39));
+    miniCtx.strokeStyle = "#475569";
+    miniCtx.lineWidth = 3.2;
+    miniCtx.beginPath();
+    miniCtx.moveTo(mapX(-64), mapY(-24));
+    miniCtx.lineTo(mapX(44), mapY(-24));
+    miniCtx.moveTo(mapX(-34), mapY(-64));
+    miniCtx.lineTo(mapX(-34), mapY(-9));
+    miniCtx.moveTo(mapX(19), mapY(-64));
+    miniCtx.lineTo(mapX(19), mapY(-9));
+    miniCtx.stroke();
+    miniCtx.fillStyle = "rgba(251, 191, 36, 0.55)";
+    for (const b of biomes.townBuildings) {
+      miniCtx.fillRect(mapX(b.x - b.w / 2), mapY(b.z - b.d / 2), Math.max(3, (b.w / 136) * W), Math.max(2.5, (b.d / 114) * H));
+    }
+
+    // 5. South: 5 Harbor/Warehouse Sectors
     const chunkRects = [
-      { id: 0, x0: -44, x1: -26, z0: -9.5, z1: 9.5, activeFill: "#202b38", loadedFill: "#17202b" },
-      { id: 1, x0: -26, x1: -11, z0: -9, z1: 9, activeFill: "#233040", loadedFill: "#1a2430" },
-      { id: 2, x0: -11, x1: 11, z0: -9, z1: 9, activeFill: "#26384d", loadedFill: "#1d2937" },
-      { id: 3, x0: 11, x1: 28, z0: -10, z1: 10, activeFill: "#293947", loadedFill: "#1e2a35" },
-      { id: 4, x0: 28, x1: 40.5, z0: -7.5, z1: 7.5, activeFill: "#443222", loadedFill: "#332519" },
+      { id: 0, x0: -44, x1: -26, z0: -9.5, z1: 9.5, fill: "#243242" },
+      { id: 1, x0: -26, x1: -11, z0: -9, z1: 9, fill: "#28384a" },
+      { id: 2, x0: -11, x1: 11, z0: -9, z1: 9, fill: "#2d425a" },
+      { id: 3, x0: 11, x1: 28, z0: -10, z1: 10, fill: "#2b3d4d" },
+      { id: 4, x0: 28, x1: 40.5, z0: -7.5, z1: 7.5, fill: "#4a3625" },
     ];
     for (const cr of chunkRects) {
       const ch = warehouse.worldChunks[cr.id];
@@ -2177,83 +2233,47 @@ async function init() {
       const ry = mapY(cr.z0);
       const rw = mapX(cr.x1) - rx;
       const rh = mapY(cr.z1) - ry;
-      const isCurrent = cr.id === mission.zoneIndex;
-      miniCtx.fillStyle = !ch?.loaded ? "#0d131b" : isCurrent ? cr.activeFill : cr.loadedFill;
+      miniCtx.fillStyle = ch?.loaded ? cr.fill : "#101822";
       miniCtx.fillRect(rx, ry, rw, rh);
-      miniCtx.save();
-      if (!ch?.loaded) miniCtx.setLineDash([2, 2]);
-      miniCtx.strokeStyle = isCurrent
-        ? "rgba(56,189,248,0.7)"
-        : ch?.loaded
-          ? "rgba(148,163,184,0.32)"
-          : "rgba(100,116,139,0.22)";
-      miniCtx.lineWidth = 1;
+      miniCtx.strokeStyle = ch?.loaded ? "rgba(148,163,184,0.38)" : "rgba(100,116,139,0.22)";
+      miniCtx.lineWidth = 0.8;
       miniCtx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
-      miniCtx.restore();
     }
 
-    // 3. Moored Extraction Workboat silhouette on East Pier
-    miniCtx.fillStyle = "#64748b";
-    miniCtx.fillRect(mapX(40.9), mapY(-3.6), mapX(42.8) - mapX(40.9), mapY(1.2) - mapY(-3.6));
-
-    // 4. 4 Security Gate Bars (Crimson = Locked, Emerald = Open!)
+    // 6. Security Gate Bars (Crimson = Locked, Emerald = Open)
     for (const g of warehouse.securityGates) {
       const gx = mapX(g.x);
-      const gy0 = mapY(-g.zSpan * 0.5);
-      const gy1 = mapY(g.zSpan * 0.5);
       miniCtx.strokeStyle = g.open ? "#34d399" : "#f87171";
-      miniCtx.lineWidth = g.open ? 2 : 2.8;
+      miniCtx.lineWidth = 2;
       miniCtx.beginPath();
-      if (g.open) {
-        miniCtx.moveTo(gx, gy0 - 2);
-        miniCtx.lineTo(gx, gy0 + 3);
-        miniCtx.moveTo(gx, gy1 - 3);
-        miniCtx.lineTo(gx, gy1 + 2);
-      } else {
-        miniCtx.moveTo(gx, gy0);
-        miniCtx.lineTo(gx, gy1);
-      }
+      miniCtx.moveTo(gx, mapY(-g.zSpan * 0.5));
+      miniCtx.lineTo(gx, mapY(g.zSpan * 0.5));
       miniCtx.stroke();
     }
 
-    // 5. Explosive Red Fuel Barrels (only shown inside loaded chunks!)
-    miniCtx.fillStyle = "#fb923c";
-    for (const b of warehouse.explosiveBarrels) {
-      if (b.exploded) continue;
-      const bChunk = warehouse.worldChunks.find((c) => b.x >= c.minX && b.x <= c.maxX);
-      if (bChunk && !bChunk.loaded) continue;
-      miniCtx.beginPath();
-      miniCtx.arc(mapX(b.x), mapY(b.z), 1.9, 0, Math.PI * 2);
-      miniCtx.fill();
-    }
-
-    // 6. Active Infected Hostiles (crimson dots)
+    // 7. Active Infected Hostiles (crimson dots)
     miniCtx.fillStyle = "#ef4444";
     for (const z of swarm.pool) {
       if (!z.active || z.dead) continue;
       miniCtx.beginPath();
-      miniCtx.arc(mapX(z.root.position.x), mapY(z.root.position.z), z.archetypeKey === "brute" ? 2.8 : 2.1, 0, Math.PI * 2);
+      miniCtx.arc(mapX(z.root.position.x), mapY(z.root.position.z), z.archetypeKey === "brute" ? 2.6 : 1.9, 0, Math.PI * 2);
       miniCtx.fill();
     }
 
-    // 7. Pulsing Objective / Extraction Waypoint Beacon
+    // 8. Pulsing Objective Waypoint Beacon
     if (mission.waypoint) {
       const wx = mapX(mission.waypoint.x);
       const wy = mapY(mission.waypoint.z);
-      const pulse = 3.0 + Math.sin(elapsed * 6.5) * 1.4;
+      const pulse = 2.6 + Math.sin(elapsed * 6.5) * 1.2;
       const wpCol = mission.phase === "advance" || mission.phase === "extract" ? "#34d399" : "#facc15";
       miniCtx.strokeStyle = wpCol;
-      miniCtx.lineWidth = 1.5;
+      miniCtx.lineWidth = 1.3;
       miniCtx.beginPath();
       miniCtx.arc(wx, wy, pulse, 0, Math.PI * 2);
       miniCtx.stroke();
-      miniCtx.fillStyle = wpCol;
-      miniCtx.beginPath();
-      miniCtx.arc(wx, wy, 2.0, 0, Math.PI * 2);
-      miniCtx.fill();
     }
 
-    // 8. Operator Directional Chevron + Sight Cone
+    // 9. Operator Directional Chevron + Sight Cone
     const px = mapX(operator.position.x);
     const py = mapY(operator.position.z);
     const fx = Math.sin(operator.rotation.y);
@@ -2262,18 +2282,18 @@ async function init() {
     miniCtx.save();
     miniCtx.translate(px, py);
     miniCtx.rotate(ang);
-    miniCtx.fillStyle = "rgba(56, 189, 248, 0.22)";
+    miniCtx.fillStyle = "rgba(56, 189, 248, 0.28)";
     miniCtx.beginPath();
     miniCtx.moveTo(0, 0);
-    miniCtx.arc(0, 0, 12, -0.35, 0.35);
+    miniCtx.arc(0, 0, 11, -0.35, 0.35);
     miniCtx.closePath();
     miniCtx.fill();
     miniCtx.fillStyle = "#38bdf8";
     miniCtx.beginPath();
-    miniCtx.moveTo(4.8, 0);
-    miniCtx.lineTo(-3.2, -2.8);
-    miniCtx.lineTo(-1.8, 0);
-    miniCtx.lineTo(-3.2, 2.8);
+    miniCtx.moveTo(4.6, 0);
+    miniCtx.lineTo(-3.0, -2.6);
+    miniCtx.lineTo(-1.6, 0);
+    miniCtx.lineTo(-3.0, 2.6);
     miniCtx.closePath();
     miniCtx.fill();
     miniCtx.restore();
@@ -2802,11 +2822,18 @@ async function init() {
       if (hitmarkerTimer <= 0) domHitmarker.classList.add("hidden");
     }
 
-    // 2. Proximity Chunk Streaming + 5-Sector Continuous World Director!
-    const newlyStreamed = warehouse.updateStreaming(operator.position.x);
+    // 2. 2D Proximity Chunk Streaming (Harbor + Procedural Town/Forest/Snow Biomes!)
+    const newlyStreamed =
+      warehouse.updateStreaming(operator.position.x, operator.position.z) ||
+      biomes.updateStreaming(operator.position.x, operator.position.z);
     if (newlyStreamed && domStreamStatus) {
       domStreamStatus.textContent = `Streamed in: ${newlyStreamed.code} ${newlyStreamed.name}`;
     }
+
+    const activeBiome = biomes.update(dt, elapsed, operator.position, {
+      sceneFog,
+      dripsEnabled: state.drips,
+    });
 
     swarm.update(dt, {
       aiEnabled: state.zombieAI,
@@ -2863,13 +2890,18 @@ async function init() {
     if (hudSyncTimer <= 0) {
       domWaveNum.textContent = `${mission.zoneNumber}/${mission.totalZones}`;
       domSwarmCount.textContent = `${mission.remaining}`;
-      domZoneBadge.textContent = `SECTOR ${mission.zoneNumber}/${mission.totalZones} · ${mission.zoneName}`;
-      domZoneBadge.classList.toggle("advance", mission.phase === "advance" || mission.phase === "extract");
-      domMissionObj.textContent = mission.objectiveText;
+      const inOuterBiome = activeBiome.id === "town" || activeBiome.id === "forest" || activeBiome.id === "snow";
+      domZoneBadge.textContent = inOuterBiome
+        ? `${activeBiome.icon} ${activeBiome.name} · ${activeBiome.weather}`
+        : `SECTOR ${mission.zoneNumber}/${mission.totalZones} · ${mission.zoneName}`;
+      domZoneBadge.classList.toggle("advance", mission.phase === "advance" || mission.phase === "extract" || inOuterBiome);
+      domMissionObj.textContent = inOuterBiome
+        ? `Exploring ${activeBiome.name} (Walk S for Harbor)`
+        : mission.objectiveText;
       if (domStreamPill) {
-        const loadedCount = warehouse.worldChunks.filter((c) => c.loaded).length;
-        const activeCodes = warehouse.worldChunks.filter((c) => c.loaded).map((c) => c.code).join("+");
-        domStreamPill.textContent = `CHUNKS ${loadedCount}/${warehouse.worldChunks.length} (${activeCodes})`;
+        const allChunks = [...warehouse.worldChunks, ...biomes.biomeChunks];
+        const loadedCount = allChunks.filter((c) => c.loaded).length;
+        domStreamPill.textContent = `CHUNKS ${loadedCount}/${allChunks.length} · ${activeBiome.icon} ${activeBiome.weather}`;
       }
       hudSyncTimer = 0.15;
     }
@@ -3053,7 +3085,7 @@ async function init() {
 
       const zTilt = effectiveZoom * 0.24;
       const focusX = operator.position.x + _smoothLookAhead.x;
-      const focusZ = operator.position.z * 0.82 + _smoothLookAhead.z - 0.3;
+      const focusZ = operator.position.z + _smoothLookAhead.z - 0.3;
 
       _desiredCam.set(focusX + camKick.x + sx, effectiveZoom + sy, focusZ + zTilt + camKick.z);
       camera.position.lerp(_desiredCam, 1.0 - Math.exp(-6.2 * dt));
@@ -3072,7 +3104,7 @@ async function init() {
 
       const scale = effectiveZoom / 14.2;
       const focusX = operator.position.x + _smoothLookAhead.x + 0.6;
-      const focusZ = operator.position.z * 0.78 + _smoothLookAhead.z - 0.5;
+      const focusZ = operator.position.z + _smoothLookAhead.z - 0.5;
 
       _desiredCam.set(
         focusX - 0.6 + camKick.x + sx,
@@ -3118,6 +3150,7 @@ async function init() {
     swarm,
     operator,
     warehouse,
+    biomes,
     renderer,
     camera,
     scene,

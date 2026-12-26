@@ -365,14 +365,27 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   yardCapW.position.set(-44.0, 1.28, 0);
   chunkRailyard.add(yardCapW);
 
-  const yardBarrierN = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(RAIL_W, 1.25, 0.45)), concreteMat);
-  yardBarrierN.position.set(-35.0, 0.625, -9.4);
-  yardBarrierN.castShadow = true;
-  yardBarrierN.receiveShadow = true;
-  chunkRailyard.add(yardBarrierN);
-  const yardCapN = new THREE.Mesh(new THREE.BoxGeometry(RAIL_W, 0.08, 0.52), rustMetalMat);
-  yardCapN.position.set(-35.0, 1.28, -9.4);
-  chunkRailyard.add(yardCapN);
+  // Split North Railyard Concrete Barrier cleanly around the 7.6m West Harbor Road Gateway (x: -37.8 -> -30.2) leading straight into Harborview Town!
+  for (const [bx, bw] of [[-41.0, 6.4], [-28.1, 4.2]]) {
+    const bMesh = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(bw, 1.25, 0.45)), concreteMat);
+    bMesh.position.set(bx, 0.625, -9.4);
+    bMesh.castShadow = true;
+    bMesh.receiveShadow = true;
+    chunkRailyard.add(bMesh);
+    const bCap = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.08, 0.52), rustMetalMat);
+    bCap.position.set(bx, 1.28, -9.4);
+    chunkRailyard.add(bCap);
+    addCollider(bx, -9.4, bw / 2, 0.3);
+  }
+  // Steel road bollards framing the wide-open North road exit to Harborview Town
+  const bollardGeo = new THREE.CylinderGeometry(0.14, 0.16, 1.05, 10);
+  const bollardMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.4 });
+  for (const gx of [-37.7, -30.3]) {
+    const bPost = new THREE.Mesh(bollardGeo, bollardMat);
+    bPost.position.set(gx, 0.525, -9.4);
+    chunkRailyard.add(bPost);
+    addCollider(gx, -9.4, 0.2, 0.2);
+  }
 
   const yardLampSpot = new THREE.SpotLight(0xffb45c, 58, 28, Math.PI * 0.48, 0.85, 1.3);
   yardLampSpot.position.set(-36.5, 5.2, -7.2);
@@ -1565,12 +1578,12 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     }
   }
 
-  // 9c. Sector 4 Container Yard Tactical Lanes: 3 Weathered Corrugated Shipping Containers!
+  // 9c. Sector 4 Container Yard Tactical Lanes: 3 Weathered Corrugated Shipping Containers (leaving open 5m North Dock Road at x: 16.5..21.5!)
   if (loadedProps.shippingContainer) {
     for (const sc of [
-      { x: 14.5, z: -6.4, ry: 0.06, mat: containerBlueMat },
+      { x: 13.8, z: -6.2, ry: 0.06, mat: containerBlueMat },
       { x: 21.4, z: 5.5, ry: -0.08, mat: containerRedMat },
-      { x: 23.0, z: -5.8, ry: 0.14, mat: containerBlueMat },
+      { x: 24.4, z: -5.8, ry: 0.14, mat: containerBlueMat },
     ]) {
       const cont = loadedProps.shippingContainer.clone(true);
       cont.position.set(sc.x, 0, sc.z);
@@ -1805,11 +1818,11 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     `,
   });
 
-  // Wide 180×140m ocean wrapping seamlessly around the entire 85m dockyard peninsula!
-  const seaGeom = new THREE.PlaneGeometry(180, 140, 120, 110);
+  // Wide 240×130m ocean wrapping cleanly along the South & East Harbor Coastline (never clips under Northern Town/Forest/Snowlands!)
+  const seaGeom = new THREE.PlaneGeometry(240, 130, 110, 90);
   seaGeom.rotateX(-Math.PI / 2);
   const seaMesh = new THREE.Mesh(seaGeom, seaMat);
-  seaMesh.position.set(28.0, -0.78, 0);
+  seaMesh.position.set(28.0, -0.78, 55.8);
   docksGroup.add(seaMesh);
 
   // 9f. Cool Moonlight Shaft Pouring Diagonally Through the Open 5.6m East EXIT Loading Bay!
@@ -2145,13 +2158,15 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     }
   }
 
-  const STREAM_LOAD_DIST = 20.0;   // Stream chunk IN smoothly well before it enters camera view!
-  const STREAM_UNLOAD_DIST = 26.0; // Unload chunk cleanly once 26m behind player (hysteresis prevents flicker!)
+  const STREAM_LOAD_DIST = 26.0;   // Stream chunk IN smoothly well before it enters camera view!
+  const STREAM_UNLOAD_DIST = 34.0; // Unload chunk cleanly once 34m away (2D Euclidean distance!)
 
-  function updateStreaming(playerX) {
+  function updateStreaming(playerX, playerZ = 0) {
     let newlyStreamed = null;
     for (const chunk of worldChunks) {
-      const dist = playerX < chunk.minX ? chunk.minX - playerX : playerX > chunk.maxX ? playerX - chunk.maxX : 0;
+      const dx = playerX < chunk.minX ? chunk.minX - playerX : playerX > chunk.maxX ? playerX - chunk.maxX : 0;
+      const dz = playerZ < -10.0 ? -10.0 - playerZ : playerZ > 10.0 ? playerZ - 10.0 : 0;
+      const dist = Math.hypot(dx, dz);
       if (!chunk.loaded && dist <= STREAM_LOAD_DIST) {
         const wasNeverLoaded = !chunk.everLoaded;
         applyChunkActiveState(chunk, true);
@@ -2163,14 +2178,14 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     return newlyStreamed;
   }
 
-  // Initial streaming pass at Sector 1 insertion point (-40.5)
-  updateStreaming(-40.5);
+  // Initial streaming pass at Sector 1 insertion point (-40.5, 1.2)
+  updateStreaming(-40.5, 1.2);
 
   function resetStreaming() {
     for (const chunk of worldChunks) {
       chunk.everLoaded = chunk.id <= 1;
     }
-    updateStreaming(-40.5);
+    updateStreaming(-40.5, 1.2);
   }
 
   let extractionReady = false;
@@ -2398,20 +2413,38 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   }
 
   /**
-   * Continuous 5-Sector playable clamping:
-   * S1 Outer Railyard (-44..-26) -> S2 West Annex (-26..-11) -> S3 Main Warehouse (-11..+11)
-   * -> S4 Container Docks Apron (+11..+28) -> S5 Timber Harbor Pier (+28..+40.0)
+   * Continuous Open-World Multi-Biome Playable Clamping:
+   * - South Harbor/Warehouse Strip (z > -9.2): S1 Railyard -> S2 Annex -> S3 Warehouse -> S4 Docks -> S5 Pier
+   * - Open North Road Gateways: West Harbor Road (x: -37.2..-30.8) & East Dock Road (x: 16.5..21.5)
+   * - North Open-World Biomes (z <= -9.2): Harborview Town, Blackwood Pine Forest & Frostpeak Snowlands (x: -74..+54, z: -95..-9.2)!
    */
   function clampPlayablePosition(pos, radius = 0.42) {
+    const inWestGate = pos.x >= -37.3 + radius && pos.x <= -30.7 - radius;
+    const inEastGate = pos.x >= 16.5 + radius && pos.x <= 21.5 - radius;
+
+    if (pos.z <= -9.35) {
+      // Open-World Town, Forest & Snowlands roaming bounds!
+      pos.x = THREE.MathUtils.clamp(pos.x, -74.0 + radius, 54.0 - radius);
+      pos.z = THREE.MathUtils.clamp(pos.z, -95.0 + radius, -9.35);
+      // Prevent walking South from Town directly through the solid back walls of the Warehouse/Annex/Seawall
+      if (pos.z > -9.6 - radius && !inWestGate && !inEastGate) {
+        pos.z = -9.6 - radius;
+      }
+      return;
+    }
+
+    // Harbor & Warehouse 5-sector strip
     pos.x = THREE.MathUtils.clamp(pos.x, -44.0 + 0.75, 39.85 - radius);
     const pierMaxZ = 7.05 - radius;
     const apronMaxX = 28.0 - radius;
     if (pos.x <= W / 2 - 0.1) {
-      // S1 Railyard, S2 Annex & S3 Warehouse
-      pos.z = THREE.MathUtils.clamp(pos.z, -D / 2 + 0.65, D / 2 - 0.65);
+      // S1 Railyard, S2 Annex & S3 Warehouse (North wall opens cleanly at West Harbor Road!)
+      const minZ = inWestGate ? -95.0 : -D / 2 + 0.65;
+      pos.z = THREE.MathUtils.clamp(pos.z, minZ, D / 2 - 0.65);
     } else {
-      // S4 Container Docks Apron + S5 Narrower Timber Harbor Pier
-      pos.z = THREE.MathUtils.clamp(pos.z, -9.3 + radius, 9.3 - radius);
+      // S4 Container Docks Apron (North edge opens cleanly at East Dock Road!) + S5 Narrower Timber Pier
+      const minZ = inEastGate ? -95.0 : -9.3 + radius;
+      pos.z = THREE.MathUtils.clamp(pos.z, minZ, 9.3 - radius);
       if (pos.x > apronMaxX && Math.abs(pos.z) > pierMaxZ) {
         const penX = pos.x - apronMaxX;
         const penZ = Math.abs(pos.z) - pierMaxZ;
@@ -2425,11 +2458,16 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   }
 
   return {
-    bounds: { halfW: W / 2 - 0.7, halfD: D / 2 - 0.7, minX: -44.0, maxX: 40.5 },
+    bounds: { halfW: W / 2 - 0.7, halfD: D / 2 - 0.7, minX: -74.0, maxX: 54.0 },
     clampPlayablePosition,
     colliders,
     puddles,
     explosiveBarrels,
+    addExternalExplosiveBarrel(x, z, parentGroup) {
+      if (loadedProps.phBarrel) addBarrelProp({ x, z, ry: (x * 0.37) % 6.28 }, parentGroup, true);
+    },
+    hemiLight,
+    moonLight,
     securityGates,
     unlockGate,
     resetGates,
