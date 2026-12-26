@@ -345,7 +345,7 @@
         <h4>Gameplay, AI &amp; QA</h4>
         <a href="#combat">Combat, 2-Bone IK &amp; Audio</a>
         <a href="#swarm">16-Zombie Pooled Swarm AI</a>
-        <a href="#qa">Benchmarks &amp; 16-Bug Hunt Log</a>
+        <a href="#qa">Benchmarks &amp; 18-Bug Hunt Log</a>
         <a href="#commands">Build &amp; Re-Bake Commands</a>
       </div>
     </nav>
@@ -480,8 +480,8 @@
           <div class="pipe-stage runtime">
             <div class="pipe-step">Stage 4 · Runtime Ingestion</div>
             <h4>Three.js GLTFLoader &amp; Registry</h4>
-            <p>Loads rigged skeletal characters (<code>soldier_online</code>, <code>zombie_online</code>, <code>gun_online</code>) + 17 environment GLBs, builds UV2 channels for baked AO, clones a 16-zombie pool, and binds all materials to <code>PBRMaterialRegistry</code> for live hot-swapping.</p>
-            <div class="pipe-out">→ 50 HTTP 200 assets @ 60+ FPS</div>
+            <p>Loads 5 rigged character/weapon GLBs (<code>soldier_online</code>, <code>gun_online</code>, <code>zombie_shambler</code>, <code>zombie_runner</code>, <code>zombie_brute</code>) + 17 environment GLBs, builds UV2 channels for baked AO, clones a 16-zombie pool, and streams 5 continuous world sectors dynamically.</p>
+            <div class="pipe-out">→ 22 GLBs · 50 HTTP 200 @ 60–75 FPS</div>
           </div>
         </div>
 
@@ -489,7 +489,7 @@
           <strong>Why binary <code>.glb</code> (glTF 2.0)?</strong> Think of <strong>glTF / GLB</strong> as the <em>"JPEG of 3D."</em> Unlike legacy <code>.obj</code> or <code>.fbx</code> formats, a single <code>.glb</code> file bundles vertex buffers, normals, tangents, UV sets, PBR metallic-roughness materials, skeletal armatures (skin weights + inverse bind matrices), and keyframe animation clips in a GPU-ready binary buffer that uploads directly into WebGL without heavy CPU parsing.
         </div>
 
-        <h3>Complete Asset Inventory (20 GLB Models · 35 Texture/HDRI Files)</h3>
+        <h3>Complete Asset Inventory (22 GLB Models · 35 Texture/HDRI Files)</h3>
         <table>
           <thead>
             <tr><th>Pipeline Source</th><th>Assets Produced</th><th>Key Technical Details</th></tr>
@@ -555,19 +555,19 @@
           then immediately restores visibility so GTAO shades only true solid 3D geometry.
         </p>
 
-        <h3>4 Custom GLSL Shaders Written for This Scene</h3>
+        <h3>5 Custom GLSL Shaders Written for This Scene</h3>
         <div class="grid-2">
           <div class="card">
             <h4>1. Real-Time Planar Puddle Shader (<code>src/warehouse.js</code>)</h4>
-            <p>Samples a single shared 1024px <code>Reflector</code> mirror buffer across all 3 puddles in one render pass, perturbs UVs with scrolling tangent normals + expanding concentric leak ripples, blends reflections via a <strong>Schlick Fresnel</strong> grazing curve, and fades borders smoothly using radial masking.</p>
+            <p>Samples a single shared 1024px <code>Reflector</code> mirror buffer across all 3 puddles in one render pass (streamed only while near Sector 3!), perturbs UVs with scrolling tangent normals + expanding concentric leak ripples, blends reflections via a <strong>Schlick Fresnel</strong> grazing curve, and fades borders smoothly using radial masking.</p>
           </div>
           <div class="card">
             <h4>2. Custom 3D Harbor Ocean Sea (<code>src/warehouse.js</code>)</h4>
-            <p>Vertex shader displaces a subdivided sea mesh with multi-directional layered sine/Gerstner swells; fragment shader computes analytical wave normals, deep harbor water absorption, moonlight &amp; sodium dock-lamp GGX-style specular glints, distance fog, and animated white shoreline foam lapping against the pier pilings and seawall.</p>
+            <p>Vertex shader displaces a <code>180×140m</code> ocean mesh with multi-directional layered sine/Gerstner swells; fragment shader computes analytical wave normals, deep harbor water absorption, moonlight &amp; sodium dock-lamp GGX-style specular glints, distance fog, and true-SDF white shoreline foam hugging the continuous landmass and timber pier.</p>
           </div>
           <div class="card">
-            <h4>3. Volumetric Fresnel Light Shafts (<code>src/main.js</code> &amp; <code>src/warehouse.js</code>)</h4>
-            <p>Replaces harsh opaque light cones with additive soft-edge shafts using <code>pow(abs(dot(viewDir, normal)), p)</code> Fresnel edge falloff, axial distance attenuation, and subtle animated dust turbulence.</p>
+            <h4>3. Volumetric Fresnel Light Shafts &amp; Extraction Beam (<code>src/main.js</code> &amp; <code>src/warehouse.js</code>)</h4>
+            <p>Replaces harsh opaque light cones and hard cylinder edges with additive soft-edge Fresnel shafts (flashlight, overhead lamps, moonlight doorway beam) and a vertical-fade holographic emerald Extraction Beam beside the moored workboat.</p>
           </div>
           <div class="card">
             <h4>4. Cinematic Film Grade &amp; Micro-Sharpen Pass (<code>src/main.js</code>)</h4>
@@ -584,14 +584,14 @@
             <tr><th>File / Folder</th><th>Responsibility</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>src/main.js</code></td><td>WebGL2 renderer, <code>EffectComposer</code> pipeline + <code>GTAOPass</code> exclusion hook, operator locomotion &amp; shot-facing retention, analytical 2-Bone Arm IK, procedural soldier flinch/downed pose, ballistic raycasting, Auto-Shot, shell casings, radial starburst muzzle flash, shared blood decals, and 3-way camera rig.</td></tr>
-            <tr><td><code>src/warehouse.js</code></td><td>Warehouse interior + open <code>5.6m</code> East Loading Bay Outlet with dual-sided glowing <code>EXIT</code> signage and cool moonlight doorway shaft, concrete dock apron, weathered timber pier on pilings, shipping container, mooring bollards, sodium dock lamps, bobbing workboat, distant breakwater &amp; pulsing red lighthouse beacon, falling diagonal harbor night rain (<code>LineSegments</code>), 4 interactive explosive red fuel barrels with scorch craters, wet bootprints, planar puddles, and custom GLSL 3D sea.</td></tr>
-            <tr><td><code>src/swarm.js</code></td><td><code>ZombieSwarmManager</code>: pre-allocated 16-zombie <code>SkeletonUtils.clone</code> pool, 3 archetypes (<em>Shambler</em> with hard-hat, <em>Runner</em>, <em>Brute</em> with armor), Boids separation + 2-iteration hard positional relaxation, flank-ring encirclement, doorway funneling, anti-stuck tangent detour, and Wave Director.</td></tr>
-            <tr><td><code>src/textures.js</code></td><td><code>PBRMaterialRegistry</code> managing live toggles of Albedo/Normal/Roughness/Metallic/AO, UV2 setup, sRGB vs. Linear color-space assignment, and zero-reload hot-swapping between 2K Poly Haven scans and Rust procedural maps.</td></tr>
-            <tr><td><code>src/audio.js</code></td><td>Zero-dependency procedural Web Audio synthesizer (<code>AudioContext</code> oscillators + filtered noise bursts for carbine shots with concrete slapback echo, wet hitmarker thuds, ricochets, zombie claw hits, dodge whoosh, and puddle splashes).</td></tr>
-            <tr><td><code>src/vocab.js</code></td><td>Interactive Vocabulary Inspector dictionary powering live plain-English / Three.js / Blender tooltips on hover or toggle.</td></tr>
+            <tr><td><code>src/main.js</code></td><td>WebGL2 renderer, <code>EffectComposer</code> pipeline + <code>GTAOPass</code> exclusion hook, Steadicam anti-dizzy camera rig, operator locomotion &amp; shot-facing retention, analytical 2-Bone Arm IK, on-screen sticky-lock Auto-Shot, 30-round tactical reload, crits/combos, explosive barrel blasts, capped blood decals (12), live 5-sector 2D Tactical Mini-Map, and diegetic 3D Navigation Chevron.</td></tr>
+            <tr><td><code>src/warehouse.js</code></td><td>Continuous <code>~85m</code> 5-sector streamed world (<code>S1 Outer Railyard</code> with steel rail buffer stop &amp; coping-capped barriers → <code>S2 West Cargo Annex</code> → <code>S3 Main Leaking Warehouse</code> → <code>S4 Container Docks</code> with 2K corrugated slate-blue/oxide-red shipping containers → <code>S5 Harbor Pier</code> with open-sightline post-and-rail fencing, bobbing workboat &amp; holographic Extraction Beam), 4 animated Security Gates with finished steel frames/lintels, 7 explosive red fuel barrels, dual-sector harbor rain, proximity chunk streaming (<code>updateStreaming</code>), and custom GLSL ocean sea.</td></tr>
+            <tr><td><code>src/swarm.js</code></td><td><code>ZombieSwarmManager</code>: pre-allocated 16-zombie <code>SkeletonUtils.clone</code> pool across 3 MIT sculpted GLB archetypes (<em>8 Shamblers</em>, <em>5 Runners</em>, <em>3 Butcher Brutes</em>) with 9 clips each, Boids separation + 2-iteration positional relaxation, 4-gate funneling, and 5-sector linear mission encounter progression.</td></tr>
+            <tr><td><code>src/textures.js</code></td><td><code>PBRMaterialRegistry</code> managing live toggles of Albedo/Normal/Roughness/Metallic/AO, UV2 setup, sRGB vs. Linear color-space assignment, live preset state tracking (<code>lastSettings</code>), and zero-reload hot-swapping between 2K Poly Haven scans and Rust procedural maps.</td></tr>
+            <tr><td><code>src/audio.js</code></td><td>Zero-dependency procedural Web Audio synthesizer (<code>AudioContext</code> carbine shots with concrete slapback, 3-stage tactical reload, crit chimes, deep fireball barrel explosions, hydraulic security gate unlock, extraction victory fanfare, claw hits, dodge whoosh, and splashes).</td></tr>
+            <tr><td><code>src/vocab.js</code></td><td>Interactive Vocabulary Inspector dictionary powering live plain-English / Three.js / Blender tooltips (including PBR maps, Auto-Shot, and World Partition / Proximity Chunk Streaming).</td></tr>
             <tr><td><code>tools/pbr-baker/src/main.rs</code></td><td>Zero-dependency Rust procedural texture baker generating tileable 1024px concrete, corrugated steel, wood, rust metal, water ripple normal, and organic puddle alpha mask PNGs.</td></tr>
-            <tr><td><code>tools/blender/build_assets.py</code></td><td>Headless Blender 5.3 <code>bpy</code> pipeline exporting all 13 warehouse &amp; harbor props (<code>.glb</code>) plus editable <code>.blend</code> project files in <code>tools/blender/scenes/</code>.</td></tr>
+            <tr><td><code>tools/blender/build_assets.py</code></td><td>Headless Blender 5.3 <code>bpy</code> pipeline exporting all 13 active warehouse &amp; harbor props (<code>.glb</code>) plus clean editable <code>.blend</code> project files in <code>tools/blender/scenes/</code> (2.6 MB total, zero backup bloat).</td></tr>
             <tr><td><code>assets.json</code></td><td>Poly Haven CC0 manifest fetched &amp; optimized via <code>asset-forge</code> (<code>warehouse.hdr</code>, 2K surface scans, <code>ph_barrel</code>, <code>ph_crate</code>, <code>ph_wet_sign</code>, <code>ph_ammo_box</code>).</td></tr>
           </tbody>
         </table>
@@ -724,14 +724,14 @@
 
       <!-- 11. QA & BUG HUNT LOG -->
       <section id="qa">
-        <h2>QA Performance Benchmarks &amp; 16-Bug Hunt Log</h2>
+        <h2>QA Performance Benchmarks &amp; 18-Bug Hunt Log</h2>
         <div class="grid-3">
-          <div class="stat"><div class="val">59–68 FPS</div><div class="lbl">16/16 Swarm · Full Realism (1440×900)</div></div>
+          <div class="stat"><div class="val">70–76 FPS</div><div class="lbl">S1 Railyard · 3 Sculpted Zombie GLBs (1440×900)</div></div>
           <div class="stat"><div class="val">89–95 FPS</div><div class="lbl">Clay / Greybox &amp; Flat Presets</div></div>
           <div class="stat"><div class="val">0 Errors</div><div class="lbl">Console / WebGL &amp; 50/50 HTTP 200</div></div>
         </div>
 
-        <h3>16 Bugs Caught &amp; Fixed During Stress Testing &amp; Visual QA</h3>
+        <h3>18 Bugs &amp; Environment Refinements Caught &amp; Fixed</h3>
         <table>
           <thead>
             <tr><th>#</th><th>Issue Discovered</th><th>Root Cause &amp; Verified Fix</th><th>Status</th></tr>
@@ -754,6 +754,7 @@
             <tr><td>15</td><td>Clay / Greybox preset drift on newly spawned zombies, Brute gear &amp; <code>EXIT</code> sign</td><td>Tracked <code>pbr.lastSettings</code> in <code>PBRMaterialRegistry</code>, registered <code>sharedBruteIronMat</code>, hid glowing Runner/Brute eyes when <code>albedo === false</code>, and wired <code>exitSignMat</code> emissive/albedo toggles into <code>setEmergencyVisible()</code> and <code>setAlbedoDecorVisible()</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>16</td><td>Residual damage flash/knockback on <code>Reset Wave 1</code> &amp; silent <code>+5 Swarm</code> cap</td><td>Cleared <code>opKnockVel</code>, <code>playerFlinchTimer</code>, <code>playerArmorFlash</code>, <code>playerHurtFlash</code>, and soldier emissive tints on mission reset, and added a <code>SWARM AT MAX (16/16)</code> HUD banner when the pool is full.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>17</td><td>Jagged/dizzy camera jitter &amp; target ping-ponging during Auto-Shot</td><td>Added sticky target-lock hysteresis (<code>2.0m</code> switch margin), eliminated random white-noise gunfire camera shake/kick/hitstop, replaced explosion/hit tremor with smooth damped sine waves, softly damped Steadicam look-ahead (disabled during Auto-Shot target switches), and softened muzzle light exponential fade.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>18</td><td>Raw wall edges on Gates 0 &amp; 1, bulky pier side blocks, smooth container roofs &amp; Blender backup clutter</td><td>Added steel doorway jambs/lintels/threshold stripes to Gates 0 &amp; 1, replaced pier side blocks with open-sightline steel post-and-rail fencing, added a steel rail buffer stop &amp; barrier coping caps in S1, mapped 2K corrugated PBR materials to all 4 shipping containers, capped floor blood decals at 12, and pruned obsolete <code>.blend</code>/<code>.blend1</code> &amp; <code>/tmp</code> files.</td><td><span class="bug-fixed">FIXED</span></td></tr>
           </tbody>
         </table>
       </section>
