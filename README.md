@@ -1,8 +1,10 @@
-# Warehouse & Harbor Docks — 3D Realism Lab & Zombie Swarm
+# Operation Harbor Extraction — 4-Zone 3D Realism Lab
 
-Interactive **Three.js PBR Realism Lab** and playable **Top-Down 3D Tactical Shooter** built with **Three.js (WebGL2)**, **Blender 5.3**, **Rust**, and **Poly Haven CC0 2K Photogrammetry**.
+Interactive **Three.js PBR Realism Lab** and playable **4-Zone Linear Tactical Extraction Mission** built with **Three.js (WebGL2)**, **Blender 5.3**, **Rust**, and **Poly Haven CC0 2K Photogrammetry**.
 
 ## What Was Built
+- **4-Zone Gated Extraction Campaign (~51m Linear Level)**: Fight through **Zone 1 (West Cargo Annex)** → **Zone 2 (Main Leaking Warehouse)** → **Zone 3 (Harbor Docks Apron)** → **Zone 4 (Timber Harbor Pier & Extraction Boat)**. Clearing each zone's infected pack unlocks and raises its motorized steel **Security Gate** with hydraulic SFX until you activate and board the emerald Fresnel **Extraction Beam** beside the moored harbor workboat.
+- **Tactical Mini-Map & 3D Navigation System**: Live 2D radar mini-map showing all 4 zones, red/green security gates, explosive barrels, active hostiles, pulsing objective beacon, and player sight-cone; paired with a rotating compass + distance indicator (`12m E`), a diegetic 3D ground chevron orbiting the operator, and pulsing open-gate waypoint rings.
 - **Live Realism Controls & Vocabulary Inspector**: Toggle 2K Poly Haven scanned PBR maps vs. Rust procedural maps, Albedo, Normal, Roughness, Metallic, Baked AO (`uv2`), Real-Time Screen-Space AO (`GTAOPass` with transparent-FX depth pre-pass exclusion), 2048px `PCFSoftShadowMap`, 1K Warehouse HDRI IBL (`PMREMGenerator`), Real-Time Planar Water Reflections (`Reflector` + GLSL Fresnel/ripples), Volumetric GLSL Fresnel Light Shafts, ACES Filmic Tone Mapping, Selective HDR Bloom (`>1.35`), and Cinematic Film Grade/Grain.
 - **4-Stage Deterministic Asset Pipeline (20 GLBs · 35 Textures/HDRI)**:
   1. **Rust Procedural PBR Baker** (`tools/pbr-baker/src/main.rs`) — Zero-dependency pure-Rust compiler synthesizing 22 seamlessly tileable 1024px maps (4D toroidal noise + Sobel tangent normals).

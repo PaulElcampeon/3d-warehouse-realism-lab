@@ -15,6 +15,42 @@
     <div id="hitmarker" class="hidden"></div>
     <div id="dmg-popups"></div>
 
+    <!-- Top-Center Mission Objective, Compass & Live Tactical Mini-Map -->
+    <div id="mission-hud">
+      <div class="mission-info">
+        <div class="mission-top-row">
+          <span id="mission-zone-badge" class="zone-pill">ZONE 1/4 · WEST CARGO ANNEX</span>
+          <span id="mission-nav-pill" class="nav-pill">
+            <span id="nav-compass-arrow">➤</span>
+            <span id="nav-distance">12m E</span>
+          </span>
+        </div>
+        <div id="mission-objective">Clear WEST CARGO ANNEX (5 hostiles left)</div>
+      </div>
+      <div class="minimap-wrap">
+        <canvas id="minimap-canvas" width="224" height="80"></canvas>
+        <div class="minimap-labels">
+          <span>Z1</span><span>Z2</span><span>Z3</span><span>Z4</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mission Complete Extraction Overlay -->
+    <div id="victory-modal" class="hidden">
+      <div class="modal-card victory-card">
+        <div class="modal-head">
+          <h2>EXTRACTION COMPLETE</h2>
+        </div>
+        <p class="victory-sub">You cleared all 4 sectors and reached the harbor extraction boat.</p>
+        <div class="victory-stats">
+          <div><span>TIME</span><strong id="vic-time">01:12</strong></div>
+          <div><span>INFECTED CLEARED</span><strong id="vic-kills">22</strong></div>
+          <div><span>ZONES SECURED</span><strong>4 / 4</strong></div>
+        </div>
+        <button id="btn-replay-mission" class="preset-btn active victory-btn">Play Mission Again</button>
+      </div>
+    </div>
+
     <!-- Top-Left Title & Quick Presets -->
     <div id="hud-top-left">
       <div class="brand">
@@ -38,7 +74,7 @@
         <button class="preset-btn active" data-cam="topdown">Top-Down 3D</button>
         <button class="preset-btn" data-cam="iso">Isometric 3/4</button>
         <button class="preset-btn" data-cam="orbit">Orbit Inspect</button>
-        <button class="preset-btn ghost" id="btn-docks" title="Walk out the East EXIT doorway or click to jump to the Docks">Go: Docks →</button>
+        <button class="preset-btn ghost" id="btn-docks" title="Quick-jump to the next mission zone to inspect all 4 areas">Jump Zone →</button>
       </div>
 
       <!-- Compact Tactical Health & Combat Status Strip -->
@@ -52,8 +88,8 @@
           <div id="hp-bar-trail" style="width: 100%"></div>
         </div>
         <div class="combat-meta">
-          <span>WAVE <strong id="wave-num">1</strong></span>
-          <span>SWARM <strong id="swarm-count">0</strong></span>
+          <span>ZONE <strong id="wave-num">1/4</strong></span>
+          <span>HOSTILES <strong id="swarm-count">0</strong></span>
           <span>KILLS <strong id="kill-count">0</strong></span>
           <span class="fps-pill" id="fps-readout">60 FPS</span>
         </div>
@@ -218,7 +254,7 @@
           </label>
           <div class="anim-chip-row" id="swarm-action-bar">
             <button class="anim-chip accent" id="btn-spawn-swarm">+5 Swarm</button>
-            <button class="anim-chip" id="btn-reset-wave">Reset Wave 1</button>
+            <button class="anim-chip" id="btn-reset-wave">Restart Mission</button>
           </div>
           <div class="anim-chip-row" id="zombie-anim-bar">
             <button class="anim-chip" data-zanim="Shamble">Shamble</button>

@@ -251,11 +251,55 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   northWall.castShadow = true;
   scene.add(northWall);
 
-  const westWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, H, D)), corrugatedMat);
-  westWall.position.set(-W / 2, H / 2, 0);
-  westWall.receiveShadow = true;
-  westWall.castShadow = true;
-  scene.add(westWall);
+  // West Wall between Zone 1 (West Cargo Annex) & Zone 2 (Main Warehouse) with 5.0m Security Bulkhead Gate!
+  const westWallN = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, H, 6.5)), corrugatedMat);
+  westWallN.position.set(-W / 2, H / 2, -5.75);
+  westWallN.receiveShadow = true;
+  westWallN.castShadow = true;
+  scene.add(westWallN);
+  addCollider(-W / 2, -5.75, 0.28, 3.25);
+
+  const westWallS = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, 1.55, 6.5)), corrugatedMat);
+  westWallS.position.set(-W / 2, 0.775, 5.75);
+  westWallS.receiveShadow = true;
+  westWallS.castShadow = true;
+  scene.add(westWallS);
+  addCollider(-W / 2, 5.75, 0.28, 3.25);
+
+  // ── ZONE 1: WEST CARGO ANNEX (x: -26.0 -> -11.0, z: -9.0 -> +9.0) ───────────
+  const ANNEX_W = 15.0;
+  const annexFloor = new THREE.Mesh(ensureUV2(new THREE.PlaneGeometry(ANNEX_W, D)), concreteMat);
+  annexFloor.rotation.x = -Math.PI / 2;
+  annexFloor.position.set(-W / 2 - ANNEX_W / 2, 0, 0);
+  annexFloor.receiveShadow = true;
+  scene.add(annexFloor);
+
+  const annexNorthWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(ANNEX_W, H, 0.35)), corrugatedMat);
+  annexNorthWall.position.set(-W / 2 - ANNEX_W / 2, H / 2, -D / 2);
+  annexNorthWall.receiveShadow = true;
+  annexNorthWall.castShadow = true;
+  scene.add(annexNorthWall);
+
+  const annexWestWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, H, D)), corrugatedMat);
+  annexWestWall.position.set(-W / 2 - ANNEX_W, H / 2, 0);
+  annexWestWall.receiveShadow = true;
+  annexWestWall.castShadow = true;
+  scene.add(annexWestWall);
+
+  const annexSouthWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(ANNEX_W, 0.85, 0.35)), corrugatedMat);
+  annexSouthWall.position.set(-W / 2 - ANNEX_W / 2, 0.425, D / 2);
+  annexSouthWall.receiveShadow = true;
+  scene.add(annexSouthWall);
+
+  const annexLampLight = new THREE.SpotLight(0xffcb8c, 52, 24, Math.PI * 0.46, 0.72, 1.35);
+  annexLampLight.position.set(-18.2, 4.9, -0.5);
+  annexLampLight.target.position.set(-18.2, 0, -0.5);
+  scene.add(annexLampLight);
+  scene.add(annexLampLight.target);
+
+  const annexAccentLight = new THREE.PointLight(0x38bdf8, 12, 13, 1.6);
+  annexAccentLight.position.set(-24.2, 3.2, -6.5);
+  scene.add(annexAccentLight);
 
   // East Wall with WIDE OPEN 5.6m Loading Bay Outlet (z = -2.8 to +2.8) leading out to the Harbor Docks!
   const eastWallN = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, H, 6.2)), corrugatedMat);
@@ -944,6 +988,11 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
 
   if (loadedProps.phBarrel) {
     const barrelPlacements = [
+      // Zone 1 West Cargo Annex explosive barrel + cover drums
+      { x: -15.4, z: -1.1, ry: 0.9, explosive: true },
+      { x: -23.5, z: -5.4, ry: 1.6, explosive: false },
+      { x: -22.7, z: -5.8, ry: 0.4, explosive: false },
+      // Zone 2 Main Warehouse barrels
       { x: -6.3, z: 2.1, ry: 0.2, explosive: true },
       { x: -7.9, z: -2.4, ry: 1.1, explosive: false },
       { x: -7.2, z: -2.9, ry: 2.4, explosive: false },
@@ -952,6 +1001,43 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     ];
     for (const b of barrelPlacements) {
       addBarrelProp(b, scene, b.explosive);
+    }
+  }
+
+  // Zone 1 West Cargo Annex cover crates, shelving & lamp fixture (reusing loaded GLBs!)
+  if (loadedProps.crate) {
+    for (const c of [
+      { x: -16.8, z: -4.2, s: 1.25, ry: 0.25 },
+      { x: -19.8, z: 3.6, s: 1.35, ry: -0.3 },
+      { x: -14.2, z: 4.5, s: 1.15, ry: 0.5 },
+      { x: -23.4, z: 5.2, s: 1.25, ry: 0.1 },
+    ]) {
+      const clone = loadedProps.crate.clone(true);
+      mapPropMaterials(clone, { CrateWood: woodMat, CrateMetal: rustMetalMat });
+      clone.scale.setScalar(c.s);
+      clone.position.set(c.x, 0, c.z);
+      clone.rotation.y = c.ry;
+      scene.add(clone);
+      addCollider(c.x, c.z, c.s * 0.54, c.s * 0.54);
+    }
+  }
+  if (loadedProps.rackShelf) {
+    for (const r of [
+      { x: -20.5, z: -8.0, ry: 0, hw: 1.5, hd: 0.5 },
+      { x: -24.9, z: -1.2, ry: Math.PI / 2, hw: 0.5, hd: 1.5 },
+    ]) {
+      const rack = loadedProps.rackShelf.clone(true);
+      rack.position.set(r.x, 0, r.z);
+      rack.rotation.y = r.ry;
+      rack.traverse((c) => {
+        if (c.isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+          pbr.registerModelMaterial(c.material);
+        }
+      });
+      scene.add(rack);
+      addCollider(r.x, r.z, r.hw, r.hd);
     }
   }
 
@@ -1049,7 +1135,8 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     const rackPlacements = [
       { x: -5.2, z: -8.25, ry: 0, hw: 1.42, hd: 0.48 },
       { x: 3.9, z: -8.25, ry: 0, hw: 1.42, hd: 0.48 },
-      { x: -10.22, z: -0.5, ry: Math.PI / 2, hw: 0.48, hd: 1.42 },
+      // Positioned cleanly along South-West wall (z = 5.6) so Security Gate 1 (z ∈ [-2.5, +2.5]) is 100% unobstructed!
+      { x: -10.22, z: 5.6, ry: Math.PI / 2, hw: 0.48, hd: 1.42 },
     ];
     for (const r of rackPlacements) {
       const clone = loadedProps.rackShelf.clone(true);
@@ -1474,7 +1561,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
 
         // True SDF shoreline foam lapping ONLY along the actual quay/dock seawall & pier perimeter!
         float waveRipple = sin((vWorldPos.z + vWorldPos.x * 0.4) * 1.4 + uTime * 2.4 + n1.x * 4.0) * 0.14;
-        vec2 quayD = abs(vWorldPos.xz - vec2(3.0, 0.0)) - vec2(14.55, 10.0);
+        vec2 quayD = abs(vWorldPos.xz - vec2(-4.45, 0.0)) - vec2(22.05, 10.0);
         float quaySigned = length(max(quayD, 0.0)) + min(max(quayD.x, quayD.y), 0.0);
         float wallFoam = smoothstep(0.55, 0.0, abs(quaySigned + waveRipple)) * smoothstep(-0.25, 0.05, quaySigned);
 
@@ -1603,6 +1690,184 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   docksGroup.add(rainLines);
 
   scene.add(docksGroup);
+
+  // ── 9i. 3 Animated Zone Security Gates (Gate 1: Annex->Warehouse, Gate 2: Warehouse->Docks, Gate 3: Docks->Pier) ──
+  const securityGates = [];
+  const createSecurityGate = ({ id, name, x, zSpan, height = 3.9, hasSideRails = false }) => {
+    const group = new THREE.Group();
+    const doorMesh = new THREE.Mesh(
+      ensureUV2(new THREE.BoxGeometry(0.28, height, zSpan)),
+      shutterMat
+    );
+    doorMesh.position.set(x, height / 2, 0);
+    doorMesh.castShadow = true;
+    doorMesh.receiveShadow = true;
+    group.add(doorMesh);
+
+    const statusMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
+    const barW = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, zSpan * 0.86), statusMat);
+    barW.position.set(x, 1.55, 0);
+    doorMesh.add(barW);
+    barW.position.set(0, -0.35, 0);
+
+    const statusLight = new THREE.PointLight(0xff2b2b, 10, 6.5, 1.8);
+    statusLight.position.set(x - 0.7, 2.5, 0);
+    group.add(statusLight);
+
+    // Side steel security guardrails for Pier Gate 3 so players must breach through the center gate!
+    if (hasSideRails) {
+      for (const side of [-1, 1]) {
+        const railZ = side * (zSpan * 0.5 + 2.35);
+        const rail = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.24, 1.35, 4.7)), rustMetalMat);
+        rail.position.set(x, 0.675, railZ);
+        rail.castShadow = true;
+        rail.receiveShadow = true;
+        group.add(rail);
+        addCollider(x, railZ, 0.22, 2.35);
+      }
+    }
+
+    scene.add(group);
+    const colBox = {
+      minX: x - 0.28,
+      maxX: x + 0.28,
+      minZ: -zSpan * 0.5,
+      maxZ: zSpan * 0.5,
+    };
+    colliders.push(colBox);
+
+    const gate = {
+      id,
+      name,
+      x,
+      zSpan,
+      height,
+      group,
+      doorMesh,
+      statusMat,
+      statusLight,
+      collider: colBox,
+      origCollider: { ...colBox },
+      open: false,
+      openProgress: 0,
+    };
+    securityGates.push(gate);
+    return gate;
+  };
+
+  createSecurityGate({ id: 0, name: "SECURITY GATE 1", x: -11.0, zSpan: 5.0, height: 4.1 });
+  createSecurityGate({ id: 1, name: "EAST LOADING BAY SHUTTER", x: 11.0, zSpan: 5.6, height: 3.95 });
+  createSecurityGate({ id: 2, name: "PIER ACCESS BARRIER", x: 17.55, zSpan: 5.0, height: 2.3, hasSideRails: true });
+
+  function unlockGate(idx) {
+    const g = securityGates[idx];
+    if (!g || g.open) return false;
+    g.open = true;
+    g.statusMat.color.setHex(0x22f09a);
+    g.statusLight.color.setHex(0x22f09a);
+    g.collider.minX = 9999;
+    g.collider.maxX = 9999;
+    g.collider.minZ = 9999;
+    g.collider.maxZ = 9999;
+    return true;
+  }
+
+  function resetGates() {
+    for (const g of securityGates) {
+      g.open = false;
+      g.openProgress = 0;
+      g.doorMesh.position.y = g.height / 2;
+      g.doorMesh.visible = true;
+      g.statusMat.color.setHex(0xff2b2b);
+      g.statusLight.color.setHex(0xff2b2b);
+      g.collider.minX = g.origCollider.minX;
+      g.collider.maxX = g.origCollider.maxX;
+      g.collider.minZ = g.origCollider.minZ;
+      g.collider.maxZ = g.origCollider.maxZ;
+    }
+  }
+
+  // ── 9j. Extraction Zone Pad & Pulsing Beacon beside the Moored Pier Workboat ──
+  const EXTRACTION_POS = { x: 23.1, z: -1.2, radius: 2.25 };
+  const extractionZoneGroup = new THREE.Group();
+  extractionZoneGroup.position.set(EXTRACTION_POS.x, 0.03, EXTRACTION_POS.z);
+
+  const extOuterRingMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const extOuterRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.75, 2.05, 40).rotateX(-Math.PI / 2),
+    extOuterRingMat
+  );
+  extractionZoneGroup.add(extOuterRing);
+
+  const extInnerDiscMat = new THREE.MeshBasicMaterial({
+    color: 0x22f09a,
+    transparent: true,
+    opacity: 0.14,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const extInnerDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(1.75, 36).rotateX(-Math.PI / 2),
+    extInnerDiscMat
+  );
+  extractionZoneGroup.add(extInnerDisc);
+
+  // Soft vertical-fade Fresnel holographic extraction light column (zero sharp top cutoff!)
+  const extBeaconMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColor: { value: new THREE.Color(0xf59e0b) },
+      uOpacity: { value: 0.14 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNorm;
+      varying vec3 vView;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNorm = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNorm;
+      varying vec3 vView;
+      void main() {
+        float fresnel = pow(1.0 - abs(dot(vNorm, vView)), 1.35);
+        float vertical = pow(1.0 - vUv.y, 1.85);
+        float alpha = (0.35 + 0.65 * fresnel) * vertical * uOpacity;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+  const extBeaconCyl = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.95, 5.4, 32, 1, true), extBeaconMat);
+  extBeaconCyl.position.y = 2.7;
+  extractionZoneGroup.add(extBeaconCyl);
+  scene.add(extractionZoneGroup);
+
+  let extractionReady = false;
+  function setExtractionReady(ready) {
+    extractionReady = ready;
+    extOuterRingMat.color.setHex(ready ? 0x22f09a : 0xf59e0b);
+    extInnerDiscMat.color.setHex(ready ? 0x22f09a : 0xf59e0b);
+    extBeaconMat.uniforms.uColor.value.setHex(ready ? 0x22f09a : 0xf59e0b);
+  }
 
   // ── 9. Per-Frame Water, Drip, Ripple, Dust & Flicker Update ─────────────────
   let ripplesActive = true;
@@ -1742,6 +2007,23 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     beaconLampMat.color.setRGB(1.8 * beaconPulse, 0.12 * beaconPulse, 0.1 * beaconPulse);
     hazardRingMat.emissiveIntensity = 1.35 + 0.65 * Math.sin(elapsed * 4.5);
 
+    // Animate raising/lowering Security Gates smoothly
+    for (const g of securityGates) {
+      const target = g.open ? 1.0 : 0.0;
+      if (Math.abs(g.openProgress - target) > 0.002) {
+        g.openProgress += (target - g.openProgress) * Math.min(1, dt * 3.8);
+        g.doorMesh.position.y = g.height / 2 + g.openProgress * (g.height + 0.35);
+        g.doorMesh.visible = g.openProgress < 0.96;
+      }
+    }
+
+    // Pulse Pier Extraction Zone Beacon
+    const extPulse = 0.5 + 0.5 * Math.sin(elapsed * (extractionReady ? 5.2 : 2.2));
+    extOuterRing.scale.setScalar(0.96 + extPulse * 0.07);
+    extOuterRingMat.opacity = extractionReady ? 0.65 + extPulse * 0.32 : 0.35 + extPulse * 0.2;
+    extBeaconMat.uniforms.uOpacity.value = extractionReady ? 0.36 + extPulse * 0.22 : 0.10;
+    extInnerDiscMat.opacity = extractionReady ? 0.16 + extPulse * 0.12 : 0.05;
+
     // Animate falling diagonal harbor rain streaks over the docks & sea
     if (rainLines.visible) {
       const rArr = rainGeom.attributes.position.array;
@@ -1802,16 +2084,14 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   }
 
   /**
-   * 3-zone playable clamping: Warehouse Interior -> Dock Concrete Apron -> Timber Harbor Pier
-   * (Prevents Soldier & Zombies from ever falling off the pier into the sea while letting them
-   *  move freely through the open 5.6m loading bay outlet at x = +11.0!)
+   * 4-zone playable clamping: West Cargo Annex -> Main Warehouse -> Dock Concrete Apron -> Timber Harbor Pier
    */
   function clampPlayablePosition(pos, radius = 0.42) {
-    pos.x = THREE.MathUtils.clamp(pos.x, -W / 2 + 0.65, 24.55 - radius);
+    pos.x = THREE.MathUtils.clamp(pos.x, -W / 2 - ANNEX_W + 0.65, 24.55 - radius);
     const pierMaxZ = 7.05 - radius;
     const apronMaxX = 17.55 - radius;
     if (pos.x <= W / 2 - 0.1) {
-      // Inside Warehouse
+      // Inside West Cargo Annex or Main Warehouse
       pos.z = THREE.MathUtils.clamp(pos.z, -D / 2 + 0.65, D / 2 - 0.65);
     } else {
       // Outside Concrete Dock Apron + Narrower Timber Harbor Pier
@@ -1830,11 +2110,16 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   }
 
   return {
-    bounds: { halfW: W / 2 - 0.7, halfD: D / 2 - 0.7 },
+    bounds: { halfW: W / 2 - 0.7, halfD: D / 2 - 0.7, minX: -W / 2 - ANNEX_W, maxX: 25.2 },
     clampPlayablePosition,
     colliders,
     puddles,
     explosiveBarrels,
+    securityGates,
+    unlockGate,
+    resetGates,
+    extractionPos: EXTRACTION_POS,
+    setExtractionReady,
     triggerBarrelExplosion,
     respawnExplosiveBarrels,
     // Transparent FX & flat water layers excluded from GTAOPass depth pre-pass (zero black AO quad artifacts!)
@@ -1849,6 +2134,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       dustPoints,
       rainLines,
       doorMoonShaft,
+      extractionZoneGroup,
       ...overheadShafts,
     ],
     spawnRipple,
@@ -1867,6 +2153,8 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       overheadActive = v;
       for (const l of overheadLights) l.visible = v;
       for (const l of dockLampSpots) l.visible = v;
+      annexLampLight.visible = v;
+      annexAccentLight.visible = v;
       doorMoonBounce.visible = v;
       for (const entry of overheadTubeMats) entry.mat.emissiveIntensity = v ? entry.baseIntensity : 0.0;
       for (const s of overheadShafts) s.visible = v && fogActive;

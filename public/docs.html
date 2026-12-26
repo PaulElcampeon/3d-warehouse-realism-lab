@@ -354,21 +354,21 @@
       <!-- 1. OVERVIEW -->
       <section id="overview">
         <div class="hero-card">
-          <h1>Warehouse &amp; Harbor Docks — 3D Realism Lab</h1>
+          <h1>Operation Harbor Extraction — 4-Zone 3D Realism Lab</h1>
           <p>
-            An interactive Three.js PBR rendering lab and playable Top-Down 3D tactical zombie shooter combining
-            <strong>2K Poly Haven photogrammetry scans</strong>, <strong>Real-Time Planar Water Reflections</strong>,
+            An interactive Three.js PBR rendering lab and playable <strong>4-Zone Linear Tactical Extraction Mission</strong>
+            combining <strong>2K Poly Haven photogrammetry scans</strong>, <strong>Real-Time Planar Water Reflections</strong>,
             a <strong>zero-dependency Rust PBR texture baker</strong>, a <strong>headless Blender 5.3 modeling pipeline</strong>
             (13 custom props + editable <code>.blend</code> files), <strong>analytical 2-bone rifle IK</strong>,
-            an <strong>outdoor harbor docks pier &amp; custom GLSL ocean sea</strong>, and a
-            <strong>60+ FPS 16-zombie Boids swarm engine</strong>.
+            an <strong>outdoor harbor docks pier &amp; custom GLSL ocean sea</strong>, a <strong>live 2D Tactical Mini-Map + 3D Navigation Chevron</strong>,
+            and <strong>3 animated Security Gates</strong> leading to the pier extraction boat.
           </p>
           <div class="badges">
             <span class="badge blue">Three.js r172 + WebGL2 + Vite</span>
-            <span class="badge green">60–68 FPS @ 16/16 Swarm</span>
+            <span class="badge green">4-Zone Extraction Campaign</span>
             <span class="badge amber">Rust 1024px Procedural Baker</span>
             <span class="badge blue">Blender 5.3 Headless (13 GLBs)</span>
-            <span class="badge purple">20 GLBs · 35 PBR/HDRI Textures</span>
+            <span class="badge purple">Live Mini-Map · 3D Nav Arrow</span>
           </div>
         </div>
 
@@ -412,7 +412,7 @@
             <tr><td><kbd>F</kbd></td><td>Toggle Flashlight</td><td>Switches weapon <code>SpotLight</code>, custom GLSL Fresnel volumetric cone, and obstacle-stopping red laser sight.</td></tr>
             <tr><td><kbd>C</kbd></td><td>Cycle Camera</td><td>Cycles <code>Top-Down 3D</code> → <code>Isometric 3/4</code> → <code>Orbit Inspect</code> (or click HUD camera pills).</td></tr>
             <tr><td><kbd>Scroll</kbd> / <kbd>-</kbd><kbd>+</kbd></td><td>Camera Zoom</td><td>Zooms smoothly from close tactical (<code>8.5m</code>) out to wide warehouse + harbor docks overview (<code>32.0m</code>, default <code>21.5m</code>).</td></tr>
-            <tr><td><code>Go: Docks →</code></td><td>Zone Teleport</td><td>Instantly moves between the warehouse interior and the outdoor concrete dock apron &amp; timber pier (or simply walk out through the <code>5.6m</code> East <code>EXIT</code> bay).</td></tr>
+            <tr><td><code>Jump: Zone N →</code></td><td>Zone Inspector</td><td>Quick-jump through all 4 mission zones (<code>Zone 1 Annex → Zone 2 Warehouse → Zone 3 Docks → Zone 4 Pier</code>) to inspect lighting, shaders, and extraction flow, or clear each zone naturally to unlock its animated Security Gate.</td></tr>
           </tbody>
         </table>
       </section>
@@ -689,26 +689,34 @@
         </ul>
       </section>
 
-      <!-- 10. SWARM ENGINE -->
+      <!-- 10. SWARM ENGINE & 4-ZONE MISSION -->
       <section id="swarm">
-        <h2>16-Zombie Pooled Swarm Engine</h2>
-        <div class="grid-3">
+        <h2>4-Zone Gated Extraction Mission, Mini-Map &amp; Swarm Engine</h2>
+        <p>
+          Rather than an endless wave arena, the level is structured as a <strong>51-meter linear 4-zone extraction campaign</strong>
+          where clearing each sector's infected pack unlocks the next motorized steel Security Gate until you board the extraction boat:
+        </p>
+        <div class="grid-2">
           <div class="card">
-            <h4>Shambler</h4>
-            <p><code>1.04×</code> scale · <strong>3 HP</strong> · <code>0.72–1.28 m/s</code> · <code>-18 HP</code> claw strike · Blender yellow hard-hat prop. Forms core wave pressure.</p>
+            <h4>Zone 1 · West Cargo Annex (<code>x: -26 → -11</code>)</h4>
+            <p>Insertion zone with shelving cover, crates, and an explosive fuel barrel. Clearing 5 hostiles raises <strong>Security Gate 1</strong> with hydraulic unlock SFX.</p>
           </div>
           <div class="card">
-            <h4>Runner</h4>
-            <p><code>0.94×</code> scale · <strong>2 HP</strong> · <code>1.35–2.05 m/s</code> · <code>-14 HP</code> · Crimson eyes &amp; blood-sheen skin. Fast flanker introduced in Wave 2.</p>
+            <h4>Zone 2 · Main Leaking Warehouse (<code>x: -11 → +11</code>)</h4>
+            <p>Signature realism showcase hall with 3 planar reflective puddles, leaking pipes, and a 7-hostile ambush pack (including an armored Brute). Clearing unlocks the <strong>East Loading Bay Shutter</strong>.</p>
           </div>
           <div class="card">
-            <h4>Brute</h4>
-            <p><code>1.26×</code> scale · <strong>6 HP</strong> · <code>0.62–0.96 m/s</code> · <code>-28 HP</code> · Purple eyes &amp; steel shoulder plates, high knockback resistance, Wave 3+.</p>
+            <h4>Zone 3 · Harbor Docks Apron (<code>x: +11 → +17.5</code>)</h4>
+            <p>Rain-soaked waterfront apron with corrugated shipping container, sodium floodlights, and explosive barrels. Clearing 6 fast ambushers raises the <strong>Pier Access Barrier</strong>.</p>
+          </div>
+          <div class="card">
+            <h4>Zone 4 · Timber Harbor Pier &amp; Extraction (<code>x: +17.5 → +25.2</code>)</h4>
+            <p>Final 4-guardian pier stand beside the bobbing workboat. Clearing the pier turns the soft vertical-fade Fresnel <strong>Extraction Beam</strong> emerald green—step inside to complete the mission!</p>
           </div>
         </div>
         <ul>
-          <li><strong>Clean Pool Recycling</strong>: All 16 skinned zombies are cloned once at startup; corpses dwell for <code>2.45s</code>, sink cleanly over <code>0.55s</code>, execute <code>mixer.stopAllAction()</code> + weight reset, and return to the pool with zero GC spikes.</li>
-          <li><strong>Doorway Funneling &amp; Anti-Stacking</strong>: Zombies navigate seamlessly between the warehouse interior and the outdoor harbor docks through the <code>5.6m</code> East loading bay using obstacle-tangent detour steering plus a 2-iteration hard positional relaxation pass.</li>
+          <li><strong>Live 2D Tactical Mini-Map &amp; 3D Navigation System</strong>: Top HUD renders all 4 connected zones, locked/unlocked security gates (red vs. green), explosive barrels, active hostiles, objective beacon, and player sight-cone alongside a compass distance readout (<code>12m E</code>), diegetic 3D ground chevron orbiting the operator, and pulsing gate waypoint rings.</li>
+          <li><strong>Clean Pool Recycling &amp; Multi-Gate Funneling</strong>: All 16 skinned zombies are pre-allocated once via <code>SkeletonUtils.clone</code> and funnel cleanly across all 3 open gate thresholds (<code>x = -11</code>, <code>+11</code>, <code>+17.55</code>) with Boids separation and 2-iteration hard positional relaxation.</li>
         </ul>
       </section>
 

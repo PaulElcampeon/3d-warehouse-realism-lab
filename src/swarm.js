@@ -45,24 +45,108 @@ const ARCHETYPES = {
   },
 };
 
-// Warehouse interior + Outside Harbor Docks & Pier spawn points
+// 4-Zone Linear Extraction Mission Encounters (NOT endless waves — clear each zone to breach the next security gate!)
+export const MISSION_ZONES = [
+  {
+    id: 0,
+    number: 1,
+    name: "WEST CARGO ANNEX",
+    minX: -26.0,
+    maxX: -11.0,
+    triggerX: -999, // Active immediately at mission start
+    gateIndex: 0,
+    gateWaypoint: { x: -9.2, z: 0.0 },
+    clearBanner: "SECURITY GATE 1 UNLOCKED — ADVANCE EAST!",
+    nextObjective: "Proceed East → Breach Main Warehouse",
+    enemies: ["shambler", "shambler", "runner", "shambler", "shambler"],
+    initialBurst: 3,
+    spawns: [
+      { x: -14.2, z: -3.4 },
+      { x: -13.6, z: 2.2 },
+      { x: -16.8, z: -6.2 },
+      { x: -18.0, z: 5.8 },
+      { x: -12.8, z: -0.4 },
+    ],
+  },
+  {
+    id: 1,
+    number: 2,
+    name: "MAIN WAREHOUSE",
+    minX: -11.0,
+    maxX: 11.0,
+    triggerX: -9.5,
+    gateIndex: 1,
+    gateWaypoint: { x: 12.6, z: 0.0 },
+    clearBanner: "LOADING BAY OPEN — MOVE TO HARBOR DOCKS!",
+    nextObjective: "Exit East Loading Bay → Harbor Docks",
+    enemies: ["shambler", "runner", "shambler", "brute", "runner", "shambler", "shambler"],
+    initialBurst: 4,
+    spawns: [
+      { x: 2.5, z: -2.0 },
+      { x: 5.4, z: -4.6 },
+      { x: -1.8, z: -5.4 },
+      { x: 6.4, z: 2.2 },
+      { x: 8.2, z: -5.2 },
+      { x: 3.4, z: 6.0 },
+      { x: -4.2, z: 6.2 },
+    ],
+  },
+  {
+    id: 2,
+    number: 3,
+    name: "HARBOR DOCKS APRON",
+    minX: 11.0,
+    maxX: 17.55,
+    triggerX: 11.9,
+    gateIndex: 2,
+    gateWaypoint: { x: 19.2, z: 0.0 },
+    clearBanner: "PIER ACCESS GRANTED — ADVANCE TO EXTRACTION BOAT!",
+    nextObjective: "Cross Pier Barrier → Timber Pier",
+    enemies: ["runner", "shambler", "runner", "brute", "shambler", "runner"],
+    initialBurst: 4,
+    spawns: [
+      { x: 15.2, z: -3.2 },
+      { x: 16.0, z: 3.4 },
+      { x: 15.8, z: 7.4 },
+      { x: 16.4, z: -0.4 },
+      { x: 13.8, z: 5.0 },
+      { x: 14.6, z: -7.8 },
+    ],
+  },
+  {
+    id: 3,
+    number: 4,
+    name: "HARBOR PIER",
+    minX: 17.55,
+    maxX: 25.2,
+    triggerX: 18.2,
+    gateIndex: -1, // Final zone unlocks the Extraction Boat!
+    gateWaypoint: { x: 23.1, z: -1.2 },
+    clearBanner: "PIER CLEAR — BOARD THE EXTRACTION BOAT!",
+    nextObjective: "Board Extraction Boat on East Pier",
+    enemies: ["runner", "shambler", "brute", "runner"],
+    initialBurst: 4,
+    spawns: [
+      { x: 21.8, z: -3.2 },
+      { x: 22.6, z: 2.8 },
+      { x: 23.0, z: -0.8 },
+      { x: 20.6, z: 4.4 },
+    ],
+  },
+];
+
+// Fallback spawn points by zone for optional +5 Swarm stress button
 const SPAWN_POINTS = [
+  { x: -14.2, z: -3.4 },
+  { x: -13.6, z: 2.2 },
   { x: 5.2, z: -6.2 },
   { x: -5.4, z: -6.2 },
   { x: 8.4, z: -4.8 },
-  { x: 8.6, z: 0.5 },
-  { x: -8.6, z: -4.2 },
-  { x: -8.4, z: 0.2 },
-  { x: 3.4, z: -6.8 },
   { x: 2.2, z: 6.4 },
-  { x: -4.2, z: 6.4 },
-  { x: 6.2, z: 6.0 },
-  // Outside Harbor Dockyard & Timber Pier spawns!
   { x: 14.8, z: 1.8 },
   { x: 15.6, z: -2.8 },
   { x: 20.4, z: 3.6 },
   { x: 22.4, z: -1.6 },
-  { x: 21.8, z: 5.0 },
 ];
 
 // Shared geometries & pre-allocated scratch math (zero per-frame GC!)
@@ -82,7 +166,19 @@ const _zEuler = new THREE.Euler();
 const _zQuat = new THREE.Quaternion();
 
 export class ZombieSwarmManager {
-  constructor({ scene, zombieGLTF, hardhatScene = null, pbr, warehouse, resolveMovement, onPlayerHit, onWaveChange }) {
+  constructor({
+    scene,
+    zombieGLTF,
+    hardhatScene = null,
+    pbr,
+    warehouse,
+    resolveMovement,
+    onPlayerHit,
+    onWaveChange,
+    onZoneCleared,
+    onZoneStarted,
+    onMissionComplete,
+  }) {
     this.scene = scene;
     this.hardhatScene = hardhatScene;
     this.pbr = pbr;
@@ -90,12 +186,18 @@ export class ZombieSwarmManager {
     this.resolveMovement = resolveMovement;
     this.onPlayerHit = onPlayerHit;
     this.onWaveChange = onWaveChange;
+    this.onZoneCleared = onZoneCleared;
+    this.onZoneStarted = onZoneStarted;
+    this.onMissionComplete = onMissionComplete;
 
     this.pool = [];
-    this.wave = 1;
+    this.wave = 1; // Current mission zone number (1..4)
+    this.currentZoneIdx = 0;
+    this.zonePhase = "combat"; // "combat" | "advance" | "extract" | "complete"
+    this.missionComplete = false;
+    this.zoneTotalEnemies = 0;
     this.pendingSpawns = [];
     this.spawnTimer = 0;
-    this.waveCooldown = 0;
     this.totalKills = 0;
     this.manualPreview = false;
     this.previewClip = "Shamble";
@@ -108,7 +210,7 @@ export class ZombieSwarmManager {
       this.pool.push(this._createPooledZombie(zombieGLTF, i));
     }
 
-    this.startWave(1);
+    this.startZone(0, { x: -22.4, z: 1.5 });
   }
 
   _createPooledZombie(zombieGLTF, id) {
@@ -324,20 +426,21 @@ export class ZombieSwarmManager {
     }
   }
 
-  _findSpawnPoint(playerPos) {
-    // Prefer spawn points far from the player & not already occupied by another zombie
-    let best = SPAWN_POINTS[0];
+  _findSpawnPoint(playerPos, zoneOverride = null) {
+    const zone = zoneOverride || MISSION_ZONES[this.currentZoneIdx] || MISSION_ZONES[0];
+    const candidates = zone?.spawns || SPAWN_POINTS;
+    let best = candidates[0];
     let bestScore = -1e9;
-    for (const sp of SPAWN_POINTS) {
+    for (const sp of candidates) {
       const dPlayer = Math.hypot(sp.x - playerPos.x, sp.z - playerPos.z);
-      if (dPlayer < 5.5) continue;
       let minZombieDist = 99;
       for (const z of this.pool) {
         if (!z.active || z.dead) continue;
         const dz = Math.hypot(sp.x - z.root.position.x, sp.z - z.root.position.z);
         if (dz < minZombieDist) minZombieDist = dz;
       }
-      const score = Math.min(dPlayer, 11) + Math.min(minZombieDist, 4) * 2.5 + Math.random() * 2.5;
+      const distPenalty = dPlayer < 3.6 ? -10 : 0;
+      const score = Math.min(dPlayer, 10) + Math.min(minZombieDist, 4) * 2.5 + distPenalty + Math.random() * 2.0;
       if (score > bestScore) {
         bestScore = score;
         best = sp;
@@ -433,43 +536,41 @@ export class ZombieSwarmManager {
     return slot;
   }
 
-  startWave(waveNum, playerPos = { x: -3.4, z: 1.5 }) {
-    this.wave = waveNum;
-    this.pendingSpawns.length = 0;
+  startZone(zoneIdx, playerPos = { x: -22.4, z: 1.5 }) {
+    const zone = MISSION_ZONES[zoneIdx];
+    if (!zone) return;
+    this.currentZoneIdx = zoneIdx;
+    this.wave = zone.number;
+    this.zonePhase = "combat";
+    this.missionComplete = false;
+    this.zoneTotalEnemies = zone.enemies.length;
+    this.pendingSpawns = [...zone.enemies];
 
-    // Build wave composition escalating cleanly up to MAX_SWARM_POOL
-    const total = Math.min(MAX_SWARM_POOL, 3 + waveNum * 2);
-    for (let i = 0; i < total; i++) {
-      if (waveNum >= 3 && i % 5 === 4) {
-        this.pendingSpawns.push("brute");
-      } else if (waveNum >= 2 && i % 3 === 1) {
-        this.pendingSpawns.push("runner");
-      } else {
-        this.pendingSpawns.push("shambler");
-      }
-    }
-
-    // Spawn an immediate first pack on Wave 1 so action starts right away!
-    const initialBurst = waveNum === 1 ? 3 : 4;
-    const starterSpots = [
-      { x: 2.5, z: -2.0 },
-      { x: 5.4, z: -4.2 },
-      { x: -1.8, z: -5.2 },
-      { x: 6.4, z: 1.2 },
-    ];
-    for (let k = 0; k < initialBurst && this.pendingSpawns.length > 0; k++) {
+    for (let k = 0; k < zone.initialBurst && this.pendingSpawns.length > 0; k++) {
       const type = this.pendingSpawns.shift();
-      this.spawnOne(type, playerPos, waveNum === 1 ? starterSpots[k] : null);
+      const sp = zone.spawns[k % zone.spawns.length];
+      const z = this.spawnOne(type, playerPos, sp);
+      if (z && zoneIdx >= 2) z.alerted = true;
     }
-    this.spawnTimer = 1.6;
+    this.spawnTimer = 1.65;
+    if (this.onZoneStarted) this.onZoneStarted(zone);
     if (this.onWaveChange) this.onWaveChange(this.wave, false);
+  }
+
+  startWave(waveNum, playerPos = { x: -22.4, z: 1.5 }) {
+    this.startZone(Math.max(0, Math.min(MISSION_ZONES.length - 1, waveNum - 1)), playerPos);
   }
 
   spawnExtraSwarm(count, playerPos) {
     const types = ["shambler", "runner", "shambler", "runner", "brute"];
+    // Spawn extra stress-test enemies inside the player's current physical zone!
+    const physZone =
+      MISSION_ZONES.find((z) => playerPos.x >= z.minX && playerPos.x <= z.maxX) ||
+      MISSION_ZONES[this.currentZoneIdx];
     let spawned = 0;
     for (let i = 0; i < count; i++) {
-      const z = this.spawnOne(types[i % types.length], playerPos);
+      const sp = this._findSpawnPoint(playerPos, physZone);
+      const z = this.spawnOne(types[i % types.length], playerPos, sp);
       if (z) {
         z.alerted = true;
         spawned++;
@@ -478,10 +579,13 @@ export class ZombieSwarmManager {
     return spawned;
   }
 
-  resetToWave1(playerPos) {
+  restartMission(playerPos = { x: -22.4, z: 1.5 }) {
     this.manualPreview = false;
     this.totalKills = 0;
-    this.waveCooldown = 0;
+    this.missionComplete = false;
+    this.pendingSpawns.length = 0;
+    if (this.warehouse.resetGates) this.warehouse.resetGates();
+    if (this.warehouse.setExtractionReady) this.warehouse.setExtractionReady(false);
     for (const z of this.pool) {
       z.mixer.stopAllAction();
       z.currentAnim = null;
@@ -492,7 +596,49 @@ export class ZombieSwarmManager {
       z.root.rotation.x = 0;
       z.hpGroup.visible = false;
     }
-    this.startWave(1, playerPos);
+    this.startZone(0, playerPos);
+  }
+
+  resetToWave1(playerPos) {
+    this.restartMission(playerPos);
+  }
+
+  getMissionState(playerPos) {
+    const zone = MISSION_ZONES[this.currentZoneIdx] || MISSION_ZONES[0];
+    const remaining = this.getActiveAliveCount() + this.pendingSpawns.length;
+    let objectiveText = "";
+    let waypoint = zone.gateWaypoint;
+
+    if (this.zonePhase === "complete") {
+      objectiveText = "EXTRACTION COMPLETE!";
+      waypoint = this.warehouse.extractionPos;
+    } else if (this.zonePhase === "extract") {
+      objectiveText = "BOARD EXTRACTION BOAT ON EAST PIER";
+      waypoint = this.warehouse.extractionPos;
+    } else if (this.zonePhase === "advance") {
+      objectiveText = zone.nextObjective;
+      waypoint = zone.gateWaypoint;
+    } else {
+      objectiveText = `Clear ${zone.name} (${remaining} hostiles left)`;
+      // Point toward nearest living zombie in combat, or zone center while reinforcements spawn
+      const nearest = this.getNearestLivingPosition(playerPos);
+      waypoint = nearest
+        ? { x: nearest.x, z: nearest.z }
+        : { x: (zone.minX + zone.maxX) * 0.5, z: 0 };
+    }
+
+    return {
+      zoneIndex: this.currentZoneIdx,
+      zoneNumber: zone.number,
+      totalZones: MISSION_ZONES.length,
+      zoneName: zone.name,
+      phase: this.zonePhase,
+      remaining,
+      objectiveText,
+      waypoint,
+      extractionReady: this.zonePhase === "extract",
+      missionComplete: this.missionComplete,
+    };
   }
 
   /**
@@ -658,24 +804,41 @@ export class ZombieSwarmManager {
   }
 
   update(dt, { aiEnabled, playerPos, playerDowned, camera, dripsEnabled }) {
-    // 1. Handle Wave Spawner & Wave-Clear Progression
-    if (aiEnabled && !this.manualPreview) {
-      if (this.pendingSpawns.length > 0) {
-        this.spawnTimer -= dt;
-        if (this.spawnTimer <= 0) {
-          const type = this.pendingSpawns.shift();
-          this.spawnOne(type, playerPos);
-          this.spawnTimer = Math.max(0.75, 2.0 - this.wave * 0.18);
-        }
-      } else if (this.getActiveAliveCount() === 0) {
-        if (this.waveCooldown <= 0) {
-          this.waveCooldown = 2.6;
-          if (this.onWaveChange) this.onWaveChange(this.wave, true); // wave cleared!
-        } else {
-          this.waveCooldown -= dt;
-          if (this.waveCooldown <= 0) {
-            this.startWave(this.wave + 1, playerPos);
+    // 1. Zone-Gated Mission Director (Clear zone -> Unlock security gate -> Advance to next zone -> Extract!)
+    if (aiEnabled && !this.manualPreview && !this.missionComplete) {
+      const zone = MISSION_ZONES[this.currentZoneIdx];
+      if (this.zonePhase === "combat") {
+        if (this.pendingSpawns.length > 0) {
+          this.spawnTimer -= dt;
+          if (this.spawnTimer <= 0) {
+            const type = this.pendingSpawns.shift();
+            const z = this.spawnOne(type, playerPos);
+            if (z) z.alerted = true;
+            this.spawnTimer = 1.45;
           }
+        } else if (this.getActiveAliveCount() === 0) {
+          // Current Zone Cleared! Unlock the security gate (or activate the Extraction Boat!)
+          if (zone.gateIndex >= 0) {
+            this.zonePhase = "advance";
+            if (this.warehouse.unlockGate) this.warehouse.unlockGate(zone.gateIndex);
+          } else {
+            this.zonePhase = "extract";
+            if (this.warehouse.setExtractionReady) this.warehouse.setExtractionReady(true);
+          }
+          if (this.onZoneCleared) this.onZoneCleared(zone);
+          if (this.onWaveChange) this.onWaveChange(zone.number, true);
+        }
+      } else if (this.zonePhase === "advance") {
+        const nextZone = MISSION_ZONES[this.currentZoneIdx + 1];
+        if (nextZone && playerPos.x >= nextZone.triggerX) {
+          this.startZone(this.currentZoneIdx + 1, playerPos);
+        }
+      } else if (this.zonePhase === "extract") {
+        const ep = this.warehouse.extractionPos;
+        if (ep && Math.hypot(playerPos.x - ep.x, playerPos.z - ep.z) <= ep.radius) {
+          this.zonePhase = "complete";
+          this.missionComplete = true;
+          if (this.onMissionComplete) this.onMissionComplete();
         }
       }
     }
@@ -808,17 +971,22 @@ export class ZombieSwarmManager {
         z.attackHitDone = false;
         z.lastAttackPhase = 0;
 
-        // Smart Indoor <-> Outdoor Doorway Funneling!
-        // If zombie and player are on opposite sides of the East Warehouse Wall (x = 11.0),
-        // steer cleanly through the wide 5.6m open loading bay doorway (z ∈ [-2.8, +2.8])!
-        const zInside = zx < 10.6;
-        const pInside = playerPos.x < 10.6;
+        // Smart Multi-Zone Gate Funneling across ALL 3 bulkheads (x = -11.0, x = +11.0, x = +17.55)!
         let goalX = playerPos.x;
         let goalZ = playerPos.z;
-        if (zInside !== pInside && (Math.abs(zz) > 2.2 || Math.abs(playerPos.z) > 2.2)) {
-          goalX = 11.0;
-          goalZ = THREE.MathUtils.clamp(playerPos.z, -1.7, 1.7);
-        } else if (aliveCount > 1 && distToPlayer > 1.9 && distToPlayer < 6.5) {
+        const gateXs = [-11.0, 11.0, 17.55];
+        let funneled = false;
+        for (const gx of gateXs) {
+          if ((zx < gx - 0.35 && playerPos.x > gx + 0.35) || (zx > gx + 0.35 && playerPos.x < gx - 0.35)) {
+            if (Math.abs(zz) > 2.0 || Math.abs(playerPos.z) > 2.0) {
+              goalX = gx;
+              goalZ = THREE.MathUtils.clamp(playerPos.z, -1.6, 1.6);
+              funneled = true;
+              break;
+            }
+          }
+        }
+        if (!funneled && aliveCount > 1 && distToPlayer > 1.9 && distToPlayer < 6.5) {
           const angle = (mySlot / aliveCount) * Math.PI * 2 + z.id * 0.4;
           const ringR = 1.45;
           goalX = playerPos.x + Math.cos(angle) * ringR;

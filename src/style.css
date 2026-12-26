@@ -136,12 +136,12 @@ body {
   display: none;
 }
 
-/* Pooled Floating World-Projected Damage & Crit Popups */
+/* Pooled Floating World-Projected Damage & Crit Popups (below HUD panels!) */
 #dmg-popups {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 22;
+  z-index: 11;
   overflow: hidden;
 }
 
@@ -167,6 +167,179 @@ body {
   font-size: 17px;
   color: #fb923c;
   text-shadow: 0 0 14px rgba(239, 68, 68, 0.95), 0 1px 5px rgba(0, 0, 0, 0.95);
+}
+
+/* Top Mission Objective, Compass & Live 2D Tactical Mini-Map (zero overlap with Docs or Realism Controls!) */
+#mission-hud {
+  position: fixed;
+  top: 14px;
+  right: 304px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: rgba(10, 15, 21, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  backdrop-filter: blur(12px);
+  border-radius: 11px;
+  padding: 6px 9px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48);
+  pointer-events: none;
+}
+
+.mission-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 214px;
+  max-width: 248px;
+}
+
+.mission-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zone-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.zone-pill.advance {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(74, 222, 128, 0.5);
+}
+
+.nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #fef08a;
+  background: rgba(234, 179, 8, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.38);
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.nav-pill.extract {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.6);
+}
+
+#nav-compass-arrow {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  transition: transform 0.08s linear;
+}
+
+#mission-objective {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  letter-spacing: 0.01em;
+}
+
+.minimap-wrap {
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
+  overflow: hidden;
+  background: #070b10;
+  flex-shrink: 0;
+}
+
+#minimap-canvas {
+  display: block;
+  width: 196px;
+  height: 70px;
+}
+
+.minimap-labels {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: 29% 43% 13% 15%;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: rgba(226, 232, 240, 0.62);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Victory Modal */
+.victory-card {
+  max-width: 440px;
+  text-align: center;
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  box-shadow: 0 0 42px rgba(16, 185, 129, 0.28);
+}
+
+.victory-card h2 {
+  width: 100%;
+  text-align: center;
+  color: #6ee7b7;
+  letter-spacing: 0.1em;
+}
+
+.victory-sub {
+  font-size: 13px;
+  color: #cbd5e1;
+  margin: 10px 0 16px;
+}
+
+.victory-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.victory-stats > div {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.victory-stats span {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.victory-stats strong {
+  font-size: 16px;
+  color: #f8fafc;
+}
+
+.victory-btn {
+  width: 100%;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 800;
 }
 
 .anim-chip.accent {
@@ -646,8 +819,9 @@ kbd {
   color: #e0f2fe;
 }
 
-/* Concept Art Modal */
-#concept-modal {
+/* Concept Art & Mission Victory Modals */
+#concept-modal,
+#victory-modal {
   position: fixed;
   inset: 0;
   background: rgba(5, 8, 12, 0.82);
@@ -658,7 +832,8 @@ kbd {
   z-index: 30;
 }
 
-#concept-modal.hidden {
+#concept-modal.hidden,
+#victory-modal.hidden {
   display: none;
 }
 

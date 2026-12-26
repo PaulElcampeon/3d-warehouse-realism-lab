@@ -281,6 +281,57 @@ class SoundEngine {
     blast.start(now);
     blast.stop(now + 1.0);
   }
+
+  playGateUnlock() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Electronic unlock chime (two ascending tones) + hydraulic shutter slide rumble
+    [520, 780].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + i * 0.11);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.setValueAtTime(0.22, now + i * 0.11);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.16);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.18);
+    });
+    const motor = ctx.createBufferSource();
+    motor.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(190, now + 0.15);
+    bp.frequency.linearRampToValueAtTime(340, now + 0.85);
+    bp.Q.value = 2.0;
+    const mg = ctx.createGain();
+    mg.gain.setValueAtTime(0.0001, now);
+    mg.gain.linearRampToValueAtTime(0.18, now + 0.24);
+    mg.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
+    motor.connect(bp).connect(mg).connect(ctx.destination);
+    motor.start(now + 0.14);
+    motor.stop(now + 0.95);
+  }
+
+  playExtractionVictory() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [392, 523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + i * 0.12);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.setValueAtTime(0.24, now + i * 0.12);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.55);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now + i * 0.12);
+      osc.stop(now + i * 0.12 + 0.58);
+    });
+  }
 }
 
 export const sound = new SoundEngine();
