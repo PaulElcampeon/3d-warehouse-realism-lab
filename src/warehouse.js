@@ -880,22 +880,78 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     });
   };
 
-  // Poly Haven CC0 Photogrammetry Barrels (real scanned steel drums + PBR maps!)
+  // Poly Haven CC0 Photogrammetry Barrels (real scanned steel drums + 4 interactive EXPLOSIVE fuel drums!)
+  const explosiveBarrels = [];
+  const hazardRingGeom = new THREE.TorusGeometry(0.315, 0.018, 8, 28);
+  hazardRingGeom.rotateX(Math.PI / 2);
+  const hazardRingMat = new THREE.MeshStandardMaterial({
+    color: 0xff6b1a,
+    emissive: new THREE.Color(0xff4d00),
+    emissiveIntensity: 1.85,
+    roughness: 0.35,
+  });
+  const scorchTex = createRadialSoftTexture(12, 10, 8, 0.94);
+  const scorchGeom = new THREE.CircleGeometry(1.95, 24);
+  scorchGeom.rotateX(-Math.PI / 2);
+  const scorchMat = new THREE.MeshStandardMaterial({
+    map: scorchTex,
+    color: 0x12100e,
+    roughness: 0.92,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  });
+
+  const addBarrelProp = (b, parentGroup, explosive = false) => {
+    const clone = loadedProps.phBarrel.clone(true);
+    registerPhotogrammetryProp(clone);
+    clone.position.set(b.x, 0, b.z);
+    clone.rotation.y = b.ry;
+    parentGroup.add(clone);
+    const colBox = {
+      minX: b.x - 0.36,
+      maxX: b.x + 0.36,
+      minZ: b.z - 0.36,
+      maxZ: b.z + 0.36,
+    };
+    colliders.push(colBox);
+
+    if (explosive) {
+      const ring = new THREE.Mesh(hazardRingGeom, hazardRingMat);
+      ring.position.y = 0.78;
+      clone.add(ring);
+      const scorch = new THREE.Mesh(scorchGeom, scorchMat);
+      scorch.position.set(b.x, 0.014, b.z);
+      scorch.visible = false;
+      decorGroup.add(scorch);
+      explosiveBarrels.push({
+        x: b.x,
+        z: b.z,
+        radius: 0.44,
+        mesh: clone,
+        ring,
+        scorch,
+        collider: colBox,
+        origCollider: { ...colBox },
+        hp: 2,
+        maxHp: 2,
+        exploded: false,
+        fuseTimer: 0,
+      });
+    }
+  };
+
   if (loadedProps.phBarrel) {
     const barrelPlacements = [
-      { x: -6.3, z: 2.1, ry: 0.2 },
-      { x: -7.9, z: -2.4, ry: 1.1 },
-      { x: -7.2, z: -2.9, ry: 2.4 },
-      { x: 8.6, z: -1.8, ry: 0.5 },
-      { x: 9.2, z: -2.4, ry: 1.9 },
+      { x: -6.3, z: 2.1, ry: 0.2, explosive: true },
+      { x: -7.9, z: -2.4, ry: 1.1, explosive: false },
+      { x: -7.2, z: -2.9, ry: 2.4, explosive: false },
+      { x: 8.6, z: -1.8, ry: 0.5, explosive: true },
+      { x: 9.2, z: -2.4, ry: 1.9, explosive: false },
     ];
     for (const b of barrelPlacements) {
-      const clone = loadedProps.phBarrel.clone(true);
-      registerPhotogrammetryProp(clone);
-      clone.position.set(b.x, 0, b.z);
-      clone.rotation.y = b.ry;
-      scene.add(clone);
-      addCollider(b.x, b.z, 0.36, 0.36);
+      addBarrelProp(b, scene, b.explosive);
     }
   }
 
@@ -1243,15 +1299,10 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
 
   if (loadedProps.phBarrel) {
     for (const b of [
-      { x: 16.4, z: 5.8, ry: 0.6 },
-      { x: 20.6, z: -5.6, ry: 1.7 },
+      { x: 16.4, z: 5.8, ry: 0.6, explosive: true },
+      { x: 20.6, z: -5.6, ry: 1.7, explosive: true },
     ]) {
-      const clone = loadedProps.phBarrel.clone(true);
-      registerPhotogrammetryProp(clone);
-      clone.position.set(b.x, 0, b.z);
-      clone.rotation.y = b.ry;
-      docksGroup.add(clone);
-      addCollider(b.x, b.z, 0.36, 0.36);
+      addBarrelProp(b, docksGroup, b.explosive);
     }
   }
 
@@ -1452,6 +1503,105 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   seaMesh.position.set(32.0, -0.78, 0);
   docksGroup.add(seaMesh);
 
+  // 9f. Cool Moonlight Shaft Pouring Diagonally Through the Open 5.6m East EXIT Loading Bay!
+  const doorMoonMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColor: { value: new THREE.Color(0x5ea2e8) },
+      uOpacity: { value: 0.13 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNorm;
+      varying vec3 vView;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNorm = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNorm;
+      varying vec3 vView;
+      void main() {
+        float edge = pow(abs(dot(vNorm, vView)), 1.5);
+        float lenFade = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.08, vUv.y);
+        gl_FragColor = vec4(uColor, edge * lenFade * uOpacity);
+      }
+    `,
+  });
+  const doorMoonShaft = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 3.2, 7.6, 20, 1, true), doorMoonMat);
+  doorMoonShaft.position.set(9.8, 1.85, 0);
+  doorMoonShaft.rotation.z = -0.72;
+  docksGroup.add(doorMoonShaft);
+
+  const doorMoonBounce = new THREE.PointLight(0x66a3e0, 11, 11.5, 1.6);
+  doorMoonBounce.position.set(11.8, 2.7, 0);
+  docksGroup.add(doorMoonBounce);
+
+  // 9g. Distant Harbor Breakwater & Blinking Red Lighthouse Beacon Across the Bay (horizon depth!)
+  const horizonGroup = new THREE.Group();
+  const distantDarkMat = new THREE.MeshStandardMaterial({ color: 0x111822, roughness: 0.9, metalness: 0.2 });
+  const breakwater = new THREE.Mesh(new THREE.BoxGeometry(5.5, 2.2, 26.0), distantDarkMat);
+  breakwater.position.set(54.0, 0.2, -16.0);
+  horizonGroup.add(breakwater);
+  const beaconTower = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.95, 7.8, 10), distantDarkMat);
+  beaconTower.position.set(53.0, 4.2, -10.0);
+  horizonGroup.add(beaconTower);
+  const beaconLampMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
+  const beaconLamp = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 10), beaconLampMat);
+  beaconLamp.position.set(53.0, 8.2, -10.0);
+  horizonGroup.add(beaconLamp);
+  // Second distant warm harbor gantry light across South bay
+  const gantryPillar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 9.5, 1.2), distantDarkMat);
+  gantryPillar.position.set(50.0, 4.0, 21.0);
+  horizonGroup.add(gantryPillar);
+  const gantryBoom = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.7, 0.9), distantDarkMat);
+  gantryBoom.position.set(47.0, 8.2, 21.0);
+  horizonGroup.add(gantryBoom);
+  const gantryLamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffb347 }));
+  gantryLamp.position.set(44.0, 7.7, 21.0);
+  horizonGroup.add(gantryLamp);
+  docksGroup.add(horizonGroup);
+
+  // 9h. GPU-Friendly Falling Harbor Night Rain Streaks (single LineSegments draw call — <0.1ms!)
+  const RAIN_COUNT = 260;
+  const rainPositions = new Float32Array(RAIN_COUNT * 6);
+  const rainSpeeds = new Float32Array(RAIN_COUNT);
+  for (let i = 0; i < RAIN_COUNT; i++) {
+    const rx = 11.2 + Math.random() * 28.0;
+    const ry = Math.random() * 11.5;
+    const rz = (Math.random() - 0.5) * 32.0;
+    const len = 0.52 + Math.random() * 0.34;
+    rainPositions[i * 6 + 0] = rx;
+    rainPositions[i * 6 + 1] = ry;
+    rainPositions[i * 6 + 2] = rz;
+    rainPositions[i * 6 + 3] = rx - 0.08;
+    rainPositions[i * 6 + 4] = ry - len;
+    rainPositions[i * 6 + 5] = rz + 0.05;
+    rainSpeeds[i] = 11.5 + Math.random() * 5.0;
+  }
+  const rainGeom = new THREE.BufferGeometry();
+  rainGeom.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
+  const rainMat = new THREE.LineBasicMaterial({
+    color: 0x8bbce6,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const rainLines = new THREE.LineSegments(rainGeom, rainMat);
+  rainLines.frustumCulled = false;
+  docksGroup.add(rainLines);
+
   scene.add(docksGroup);
 
   // ── 9. Per-Frame Water, Drip, Ripple, Dust & Flicker Update ─────────────────
@@ -1586,6 +1736,69 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       const flick = Math.sin(elapsed * 47.0) > 0.965 ? 0.80 : 1.0;
       overheadLights[1].intensity = 46 * flick;
     }
+
+    // Pulse distant maritime red lighthouse beacon & subtle explosive barrel hazard rings
+    const beaconPulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * 3.4), 3.0);
+    beaconLampMat.color.setRGB(1.8 * beaconPulse, 0.12 * beaconPulse, 0.1 * beaconPulse);
+    hazardRingMat.emissiveIntensity = 1.35 + 0.65 * Math.sin(elapsed * 4.5);
+
+    // Animate falling diagonal harbor rain streaks over the docks & sea
+    if (rainLines.visible) {
+      const rArr = rainGeom.attributes.position.array;
+      for (let i = 0; i < RAIN_COUNT; i++) {
+        const idx = i * 6;
+        const dy = rainSpeeds[i] * dt;
+        const dx = -dy * 0.14;
+        const dz = dy * 0.08;
+        rArr[idx + 0] += dx;
+        rArr[idx + 1] -= dy;
+        rArr[idx + 2] += dz;
+        rArr[idx + 3] += dx;
+        rArr[idx + 4] -= dy;
+        rArr[idx + 5] += dz;
+        if (rArr[idx + 4] < -0.6) {
+          const rx = 11.2 + Math.random() * 28.0;
+          const ry = 10.5 + Math.random() * 2.0;
+          const rz = (Math.random() - 0.5) * 32.0;
+          const len = 0.52 + Math.random() * 0.34;
+          rArr[idx + 0] = rx;
+          rArr[idx + 1] = ry;
+          rArr[idx + 2] = rz;
+          rArr[idx + 3] = rx - 0.08;
+          rArr[idx + 4] = ry - len;
+          rArr[idx + 5] = rz + 0.05;
+        }
+      }
+      rainGeom.attributes.position.needsUpdate = true;
+    }
+  }
+
+  function triggerBarrelExplosion(barrel) {
+    if (!barrel || barrel.exploded) return;
+    barrel.exploded = true;
+    barrel.hp = 0;
+    barrel.fuseTimer = 0;
+    barrel.mesh.visible = false;
+    barrel.scorch.visible = true;
+    // Collapse collider cleanly out of playable space so characters can walk over the scorched crater!
+    barrel.collider.minX = 9999;
+    barrel.collider.maxX = 9999;
+    barrel.collider.minZ = 9999;
+    barrel.collider.maxZ = 9999;
+  }
+
+  function respawnExplosiveBarrels() {
+    for (const b of explosiveBarrels) {
+      b.exploded = false;
+      b.hp = b.maxHp;
+      b.fuseTimer = 0;
+      b.mesh.visible = true;
+      b.scorch.visible = false;
+      b.collider.minX = b.origCollider.minX;
+      b.collider.maxX = b.origCollider.maxX;
+      b.collider.minZ = b.origCollider.minZ;
+      b.collider.maxZ = b.origCollider.maxZ;
+    }
   }
 
   /**
@@ -1621,6 +1834,9 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     clampPlayablePosition,
     colliders,
     puddles,
+    explosiveBarrels,
+    triggerBarrelExplosion,
+    respawnExplosiveBarrels,
     // Transparent FX & flat water layers excluded from GTAOPass depth pre-pass (zero black AO quad artifacts!)
     noAOMeshes: [
       planarReflector,
@@ -1631,6 +1847,8 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       decorGroup,
       footprintsGroup,
       dustPoints,
+      rainLines,
+      doorMoonShaft,
       ...overheadShafts,
     ],
     spawnRipple,
@@ -1639,6 +1857,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       decorGroup.visible = v;
       footprintsAlbedoOn = v;
       for (const fp of footprints) fp.mesh.visible = v;
+      for (const b of explosiveBarrels) b.ring.visible = v;
       exitSignMat.map = v ? exitTex : null;
       exitSignMat.color.setHex(v ? 0xffffff : 0x8c9298);
       exitSignMat.emissiveIntensity = v && emergencyActive ? 2.6 : 0.0;
@@ -1648,6 +1867,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       overheadActive = v;
       for (const l of overheadLights) l.visible = v;
       for (const l of dockLampSpots) l.visible = v;
+      doorMoonBounce.visible = v;
       for (const entry of overheadTubeMats) entry.mat.emissiveIntensity = v ? entry.baseIntensity : 0.0;
       for (const s of overheadShafts) s.visible = v && fogActive;
     },
@@ -1662,6 +1882,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       fogActive = v;
       dustPoints.visible = v;
       mistGroup.visible = v;
+      doorMoonShaft.visible = v;
       seaMat.uniforms.uFogDensity.value = v ? 0.017 : 0.0;
       for (const s of overheadShafts) s.visible = v && overheadActive;
     },
@@ -1676,6 +1897,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     setDripsVisible(v) {
       ripplesActive = v;
       dripGroup.visible = v;
+      rainLines.visible = v;
     },
     setWetnessVisible(v) {
       wetnessGroup.visible = v;

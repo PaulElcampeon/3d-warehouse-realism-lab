@@ -84,30 +84,30 @@ class SoundEngine {
     tail.stop(now + 0.38);
   }
 
-  playZombieHit(isKill = false) {
+  playZombieHit(isKill = false, isCrit = false) {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Crisp tactical hitmarker tick
+    // Crisp tactical hitmarker tick (higher harmonic ring on critical hits!)
     const tick = ctx.createOscillator();
     const tGain = ctx.createGain();
-    tick.type = "sine";
-    tick.frequency.setValueAtTime(isKill ? 1480 : 1950, now);
-    tick.frequency.exponentialRampToValueAtTime(isKill ? 620 : 1100, now + 0.055);
-    tGain.gain.setValueAtTime(0.22, now);
-    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    tick.type = isCrit ? "triangle" : "sine";
+    tick.frequency.setValueAtTime(isCrit ? 2450 : isKill ? 1480 : 1950, now);
+    tick.frequency.exponentialRampToValueAtTime(isCrit ? 1280 : isKill ? 620 : 1100, now + 0.065);
+    tGain.gain.setValueAtTime(isCrit ? 0.28 : 0.22, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
     tick.connect(tGain).connect(ctx.destination);
     tick.start(now);
-    tick.stop(now + 0.07);
+    tick.stop(now + 0.08);
 
     // Meaty wet impact thump
     const thud = ctx.createOscillator();
     const thGain = ctx.createGain();
     thud.type = "sine";
-    thud.frequency.setValueAtTime(120, now);
+    thud.frequency.setValueAtTime(isCrit ? 145 : 120, now);
     thud.frequency.exponentialRampToValueAtTime(34, now + (isKill ? 0.22 : 0.12));
-    thGain.gain.setValueAtTime(isKill ? 0.42 : 0.28, now);
+    thGain.gain.setValueAtTime(isKill || isCrit ? 0.44 : 0.28, now);
     thGain.gain.exponentialRampToValueAtTime(0.001, now + (isKill ? 0.24 : 0.13));
     thud.connect(thGain).connect(ctx.destination);
     thud.start(now);
@@ -201,6 +201,85 @@ class SoundEngine {
     noise.connect(bp).connect(g).connect(ctx.destination);
     noise.start(now);
     noise.stop(now + 0.12);
+  }
+
+  playReload() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Stage 1: Mag release click (0.0s)
+    const click1 = ctx.createBufferSource();
+    click1.buffer = this.noiseBuffer;
+    const bp1 = ctx.createBiquadFilter();
+    bp1.type = "bandpass";
+    bp1.frequency.setValueAtTime(2200, now);
+    bp1.Q.value = 2.4;
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.18, now);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    click1.connect(bp1).connect(g1).connect(ctx.destination);
+    click1.start(now);
+    click1.stop(now + 0.06);
+
+    // Stage 2: Fresh magazine lock thump (0.55s)
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(220, now + 0.55);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.62);
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.setValueAtTime(0.24, now + 0.55);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.63);
+    osc.connect(og).connect(ctx.destination);
+    osc.start(now + 0.54);
+    osc.stop(now + 0.65);
+
+    // Stage 3: Metallic bolt rack clack (0.88s)
+    const bolt = ctx.createBufferSource();
+    bolt.buffer = this.noiseBuffer;
+    const bp2 = ctx.createBiquadFilter();
+    bp2.type = "bandpass";
+    bp2.frequency.setValueAtTime(3100, now + 0.88);
+    bp2.Q.value = 1.8;
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.0001, now);
+    g2.gain.setValueAtTime(0.22, now + 0.88);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.99);
+    bolt.connect(bp2).connect(g2).connect(ctx.destination);
+    bolt.start(now + 0.87);
+    bolt.stop(now + 1.0);
+  }
+
+  playExplosion() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. Massive sub-bass concussion drop (96Hz -> 20Hz)
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(96, now);
+    sub.frequency.exponentialRampToValueAtTime(20, now + 0.52);
+    sg.gain.setValueAtTime(0.85, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    sub.connect(sg).connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.65);
+
+    // 2. Roaring fireball blast + concrete reverberation tail
+    const blast = ctx.createBufferSource();
+    blast.buffer = this.noiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(1400, now);
+    lp.frequency.exponentialRampToValueAtTime(180, now + 0.85);
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(0.72, now);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+    blast.connect(lp).connect(bg).connect(ctx.destination);
+    blast.start(now);
+    blast.stop(now + 1.0);
   }
 }
 

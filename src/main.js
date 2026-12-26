@@ -169,12 +169,13 @@ const bloomPass = new UnrealBloomPass(
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
-// Cinematic Film Finishing Pass: Teal-Shadow / Warm-Highlight Split-Tone, Vignette, Film Grain & Hit Chromatic Aberration!
+// Cinematic Film Finishing Pass: Adaptive 5-Tap Micro-Sharpen, Split-Tone, Vignette, Film Grain & Hit Chromatic Aberration!
 const CinematicGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uChromatic: { value: 0.0012 },
+    uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -187,6 +188,7 @@ const CinematicGradeShader = {
     uniform sampler2D tDiffuse;
     uniform float uTime;
     uniform float uChromatic;
+    uniform vec2 uResolution;
     varying vec2 vUv;
 
     float rand(vec2 co) {
@@ -204,21 +206,31 @@ const CinematicGradeShader = {
       float b = texture2D(tDiffuse, vUv - offset).b;
       vec3 col = vec3(r, g, b);
 
+      // Subtle 5-tap micro-contrast unsharp mask (makes 2K concrete cracks, timber planks & armor pop!)
+      vec2 px = 1.0 / max(uResolution, vec2(1.0));
+      vec3 blur = (
+        texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb +
+        texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb +
+        texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb +
+        texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb
+      ) * 0.25;
+      col += (col - blur) * 0.22;
+
       // Subtle cinematic split-tone: deep cool steel-teal shadows, warm amber highlights
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      vec3 shadowTint = vec3(0.94, 0.99, 1.04);
-      vec3 highTint   = vec3(1.04, 1.00, 0.94);
-      col *= mix(shadowTint, highTint, smoothstep(0.18, 0.78, lum));
+      vec3 shadowTint = vec3(0.93, 0.99, 1.05);
+      vec3 highTint   = vec3(1.05, 1.00, 0.93);
+      col *= mix(shadowTint, highTint, smoothstep(0.16, 0.78, lum));
 
       // Gentle S-curve contrast boost
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.14);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
 
       // Filmic lens vignette framing the dark warehouse edges
       float vig = smoothstep(0.96, 0.36, dist);
-      col *= mix(0.68, 1.0, vig);
+      col *= mix(0.66, 1.0, vig);
 
       // Ultra-fine animated analog film grain (breaks up dark shadow banding!)
-      float grain = (rand(vUv * 800.0 + fract(uTime * 17.3)) - 0.5) * 0.026;
+      float grain = (rand(vUv * 800.0 + fract(uTime * 17.3)) - 0.5) * 0.024;
       col += grain;
 
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -644,6 +656,22 @@ async function init() {
   let lastMouseScreenX = window.innerWidth * 0.5;
   let lastMouseScreenY = window.innerHeight * 0.5;
 
+  // Tactical 30-Round Magazine, Reload & Kill-Streak Combo State
+  const MAX_AMMO = 30;
+  const RELOAD_DURATION = 1.15;
+  let ammo = MAX_AMMO;
+  let reloadTimer = 0;
+  let comboCount = 0;
+  let comboTimer = 0;
+
+  // Dedicated dynamic explosion flash light & expanding shockwave rings
+  const explosionLight = new THREE.PointLight(0xff6a1a, 0, 18.0, 1.5);
+  scene.add(explosionLight);
+  let explosionLightTimer = 0;
+  const explosionRings = [];
+  const explosionRingGeom = new THREE.RingGeometry(0.28, 0.52, 32);
+  explosionRingGeom.rotateX(-Math.PI / 2);
+
   const domVignette = document.getElementById("damage-vignette");
   const domBanner = document.getElementById("damage-banner");
   const domHitmarker = document.getElementById("hitmarker");
@@ -656,8 +684,62 @@ async function init() {
   const domKillCount = document.getElementById("kill-count");
   const domFps = document.getElementById("fps-readout");
   const domStatusPill = document.getElementById("status-pill");
+  const domAmmoValue = document.getElementById("ammo-value");
+  const domAmmoFill = document.getElementById("ammo-bar-fill");
+  const domComboBadge = document.getElementById("combo-badge");
+
+  // 8-Node Pooled World-Projected Floating Damage Popups (zero per-shot DOM allocations!)
+  const domPopContainer = document.getElementById("dmg-popups");
+  const dmgPopPool = [];
+  for (let i = 0; i < 8; i++) {
+    const el = document.createElement("span");
+    el.className = "dmg-pop";
+    domPopContainer.appendChild(el);
+    dmgPopPool.push({ el, active: false, age: 0, life: 0.65, worldPos: new THREE.Vector3() });
+  }
+  let dmgPopCursor = 0;
+  function spawnDamagePopup(worldPos, text, kind = "") {
+    const p = dmgPopPool[dmgPopCursor];
+    dmgPopCursor = (dmgPopCursor + 1) % dmgPopPool.length;
+    p.active = true;
+    p.age = 0;
+    p.life = kind === "boom" ? 0.95 : 0.62;
+    p.worldPos.copy(worldPos);
+    p.el.textContent = text;
+    p.el.className = kind ? `dmg-pop ${kind}` : "dmg-pop";
+    p.el.style.display = "block";
+    p.el.style.opacity = "1";
+  }
 
   let swarm = null;
+
+  const updateAmmoHUD = () => {
+    if (reloadTimer > 0) {
+      const prog = Math.max(0, Math.min(100, (1.0 - reloadTimer / RELOAD_DURATION) * 100));
+      domAmmoValue.textContent = "RELOADING...";
+      domAmmoValue.classList.add("reloading");
+      domAmmoFill.classList.add("reloading");
+      domAmmoFill.style.width = `${prog}%`;
+    } else {
+      domAmmoValue.textContent = `${ammo} / ${MAX_AMMO}`;
+      domAmmoValue.classList.remove("reloading");
+      domAmmoFill.classList.remove("reloading");
+      domAmmoFill.style.width = `${(ammo / MAX_AMMO) * 100}%`;
+    }
+    if (comboCount >= 2 && comboTimer > 0) {
+      domComboBadge.textContent = comboCount >= 5 ? `×${comboCount} ON FIRE!` : `×${comboCount} STREAK`;
+      domComboBadge.classList.remove("hidden");
+    } else {
+      domComboBadge.classList.add("hidden");
+    }
+  };
+
+  function startReload() {
+    if (reloadTimer > 0 || ammo >= MAX_AMMO || playerDownedTimer > 0) return;
+    reloadTimer = RELOAD_DURATION;
+    sound.playReload();
+    updateAmmoHUD();
+  }
 
   const updatePlayerHUD = () => {
     const pct = Math.max(0, Math.min(100, (playerHP / playerMaxHP) * 100));
@@ -671,6 +753,7 @@ async function init() {
       domSwarmCount.textContent = `${swarm.getActiveAliveCount()}/${MAX_SWARM_POOL}`;
       domKillCount.textContent = String(swarm.totalKills);
     }
+    updateAmmoHUD();
   };
 
   function showBanner(text, duration, isWave = false) {
@@ -758,6 +841,7 @@ async function init() {
     onWaveChange: (waveNum, cleared) => {
       if (cleared) {
         playerHP = Math.min(playerMaxHP, playerHP + 35);
+        warehouse.respawnExplosiveBarrels();
         showBanner(`WAVE ${waveNum} CLEARED! +35 HP`, 2.0, true);
       } else if (waveNum > 1) {
         showBanner(`WAVE ${waveNum} INCOMING!`, 1.8, true);
@@ -797,6 +881,10 @@ async function init() {
     playerFlinchTimer = 0;
     playerArmorFlash = 0;
     playerHurtFlash = 0;
+    ammo = MAX_AMMO;
+    reloadTimer = 0;
+    comboCount = 0;
+    comboTimer = 0;
     opKnockVel.set(0, 0, 0);
     for (const m of soldierMaterials) m.emissive.setRGB(0, 0, 0);
     state.zombieAI = true;
@@ -805,6 +893,7 @@ async function init() {
     domStatusPill.className = "status-ok";
     domStatusPill.textContent = "COMBAT READY";
     clearBloodDecals();
+    warehouse.respawnExplosiveBarrels();
     swarm.resetToWave1(operator.position);
     syncAnimChips();
     showBanner("WAVE 1 RESET", 1.1, true);
@@ -949,6 +1038,7 @@ async function init() {
     _forwardWorld.set(0, 0, 1).applyQuaternion(operator.quaternion).normalize();
     let hitDist = 14.0;
     let hitObstacle = false;
+    let hitBarrel = null;
 
     for (const box of warehouse.colliders) {
       const t = intersectRayAABB2D(
@@ -965,6 +1055,24 @@ async function init() {
       }
     }
 
+    // Check interactive explosive fuel barrels along the ray (can be shot directly!)
+    for (const b of warehouse.explosiveBarrels) {
+      if (b.exploded) continue;
+      const t = intersectRayAABB2D(
+        _muzzleWorld.x,
+        _muzzleWorld.z,
+        _forwardWorld.x,
+        _forwardWorld.z,
+        b.origCollider,
+        hitDist + 0.08
+      );
+      if (t !== null && t <= hitDist + 0.06) {
+        hitDist = t;
+        hitBarrel = b;
+        hitObstacle = true;
+      }
+    }
+
     const zHit = swarm.raycastSwarm(
       _muzzleWorld.x,
       _muzzleWorld.z,
@@ -977,17 +1085,106 @@ async function init() {
     if (zHit) {
       hitDist = zHit.dist;
       hitZombie = zHit.zombie;
+      hitBarrel = null;
       hitObstacle = false;
     }
 
     const end = _muzzleWorld.clone().addScaledVector(_forwardWorld, hitDist);
-    end.y = hitZombie ? 1.24 : hitObstacle ? 0.95 : Math.max(0.14, _muzzleWorld.y - hitDist * 0.04);
-    return { start: _muzzleWorld.clone(), end, forward: _forwardWorld.clone(), hitZombie, hitObstacle };
+    end.y = hitZombie ? 1.24 : hitBarrel ? 0.72 : hitObstacle ? 0.95 : Math.max(0.14, _muzzleWorld.y - hitDist * 0.04);
+    return { start: _muzzleWorld.clone(), end, forward: _forwardWorld.clone(), hitZombie, hitBarrel, hitObstacle };
+  }
+
+  function detonateBarrel(barrel) {
+    if (!barrel || barrel.exploded) return;
+    warehouse.triggerBarrelExplosion(barrel);
+
+    const center = new THREE.Vector3(barrel.x, 0.85, barrel.z);
+    sound.playExplosion();
+    explosionLight.position.set(barrel.x, 1.5, barrel.z);
+    explosionLight.intensity = 165;
+    explosionLightTimer = 0.42;
+    camShake = Math.max(camShake, 0.52);
+    hitstopTimer = 0.042;
+
+    // Expanding fiery floor shockwave ring (inside fxOverlayGroup -> zero GTAO artifacts!)
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xff8a24,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ringMesh = new THREE.Mesh(explosionRingGeom, ringMat);
+    ringMesh.position.set(barrel.x, 0.06, barrel.z);
+    fxOverlayGroup.add(ringMesh);
+    explosionRings.push({ mesh: ringMesh, age: 0, life: 0.44 });
+
+    // Fiery ember + smoke blast burst
+    for (let i = 0; i < 24; i++) {
+      if (impactParticles.length >= MAX_PARTICLES) {
+        const old = impactParticles.shift();
+        fxOverlayGroup.remove(old.mesh);
+        old.mesh.material.dispose();
+      }
+      const col = i % 3 === 0 ? 0xffdf70 : i % 3 === 1 ? 0xff5512 : 0x33221a;
+      const pMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 });
+      const mesh = new THREE.Mesh(particleGeom, pMat);
+      mesh.position.copy(center);
+      mesh.scale.setScalar(1.4 + Math.random() * 1.8);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2.5 + Math.random() * 6.5;
+      const vel = new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 5.2, Math.sin(ang) * spd);
+      fxOverlayGroup.add(mesh);
+      impactParticles.push({ mesh, vel, age: 0, life: 0.42 + Math.random() * 0.35 });
+    }
+    spawnGunSmoke(center);
+    spawnDamagePopup(new THREE.Vector3(barrel.x, 1.5, barrel.z), "BOOM!", "boom");
+
+    // AoE Blast Damage (4.2m radius -> 5 DMG + massive knockback to all nearby zombies!)
+    let blastKills = 0;
+    const blastDir = new THREE.Vector3();
+    for (const z of swarm.pool) {
+      if (!z.active || z.dead) continue;
+      const dx = z.root.position.x - barrel.x;
+      const dz = z.root.position.z - barrel.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= 4.2) {
+        blastDir.set(d > 0.01 ? dx / d : 1, 0, d > 0.01 ? dz / d : 0);
+        const { killed } = swarm.damageZombie(z, blastDir, 5);
+        spawnBloodDecal(z.root.position.x, z.root.position.z, 1.3);
+        if (killed) {
+          blastKills++;
+          comboCount++;
+          comboTimer = 4.2;
+        }
+      }
+    }
+
+    // Chain-detonate any neighboring explosive barrel within 4.0m!
+    for (const other of warehouse.explosiveBarrels) {
+      if (other === barrel || other.exploded || other.fuseTimer > 0) continue;
+      if (Math.hypot(other.x - barrel.x, other.z - barrel.z) <= 4.0) {
+        other.fuseTimer = 0.14;
+      }
+    }
+
+    if (blastKills > 0) {
+      showBanner(`BARREL BLAST! ×${blastKills} KILL${blastKills > 1 ? "S" : ""}`, 1.35, true);
+    } else {
+      showBanner("FUEL BARREL DETONATED!", 1.0, true);
+    }
+    updatePlayerHUD();
   }
 
   const tracers = [];
   function fireWeapon() {
-    if (playerDownedTimer > 0) return;
+    if (playerDownedTimer > 0 || reloadTimer > 0) return;
+    if (ammo <= 0) {
+      startReload();
+      return;
+    }
+    ammo--;
     fireCooldown = 0.165;
     muzzleTimer = 0.065;
     muzzleLight.intensity = 58;
@@ -1000,7 +1197,7 @@ async function init() {
     sound.playGunshot();
     spawnShellCasing();
 
-    const { start, end, forward, hitZombie } = traceRifleRay();
+    const { start, end, forward, hitZombie, hitBarrel } = traceRifleRay();
     // Keep character cleanly positioned facing the exact direction they shot until mouse moves on canvas or a new target locks
     lastShotYaw = Math.atan2(forward.x, forward.z);
     holdingShotFacing = true;
@@ -1008,31 +1205,56 @@ async function init() {
     camKick.addScaledVector(forward, -0.18);
 
     impactLight.position.copy(end).add(new THREE.Vector3(0, 0.15, 0));
-    impactLight.color.setHex(hitZombie ? 0xff4433 : 0xffc066);
-    impactLight.intensity = hitZombie ? 22 : 16;
+    impactLight.color.setHex(hitZombie ? 0xff4433 : hitBarrel ? 0xff7722 : 0xffc066);
+    impactLight.intensity = hitZombie || hitBarrel ? 24 : 16;
     impactLightTimer = 0.065;
 
     if (hitZombie) {
-      const { killed } = swarm.damageZombie(hitZombie, forward, 1);
-      sound.playZombieHit(killed);
+      const shotDist = start.distanceTo(end);
+      const isCrit = shotDist < 3.6 || Math.random() < 0.18;
+      const dmg = isCrit ? 2 : 1;
+      const { killed } = swarm.damageZombie(hitZombie, forward, dmg);
+      sound.playZombieHit(killed, isCrit);
       spawnImpactBurst(end, true, forward);
+      if (isCrit) spawnImpactBurst(end, false, forward.clone().negate());
       spawnBloodDecal(
         hitZombie.root.position.x + forward.x * 0.55,
         hitZombie.root.position.z + forward.z * 0.55,
         killed ? 1.35 : 0.85
       );
-      if (killed) hitstopTimer = 0.028; // Only micro-hitstop on kills so rapid auto-fire stays silky smooth!
+      spawnDamagePopup(
+        new THREE.Vector3(hitZombie.root.position.x, 1.85, hitZombie.root.position.z),
+        isCrit ? `CRIT -${dmg}!` : `-${dmg}`,
+        isCrit ? "crit" : ""
+      );
+      if (killed) {
+        hitstopTimer = 0.028; // Only micro-hitstop on kills so rapid auto-fire stays silky smooth!
+        comboCount++;
+        comboTimer = 4.2;
+      }
 
       domHitmarker.style.left = `${lastMouseScreenX}px`;
       domHitmarker.style.top = `${lastMouseScreenY}px`;
-      domHitmarker.classList.toggle("kill", killed);
+      domHitmarker.classList.toggle("kill", killed || isCrit);
       domHitmarker.classList.remove("hidden");
-      hitmarkerTimer = killed ? 0.24 : 0.14;
+      hitmarkerTimer = killed || isCrit ? 0.24 : 0.14;
       updatePlayerHUD();
+    } else if (hitBarrel) {
+      sound.playSurfaceImpact();
+      spawnImpactBurst(end, false, forward.clone().negate());
+      hitBarrel.hp--;
+      if (hitBarrel.hp <= 0) {
+        detonateBarrel(hitBarrel);
+      } else {
+        spawnDamagePopup(new THREE.Vector3(hitBarrel.x, 1.35, hitBarrel.z), "IGNITING!", "crit");
+      }
     } else {
       sound.playSurfaceImpact();
       spawnImpactBurst(end, false, forward.clone().negate());
     }
+
+    if (ammo <= 0) startReload();
+    else updateAmmoHUD();
 
     const rawDist = start.distanceTo(end);
     const dist = Number.isFinite(rawDist) ? Math.max(0.1, rawDist) : 4.0;
@@ -1143,6 +1365,8 @@ async function init() {
       state.autoShot = !state.autoShot;
       syncAutoShotUI();
       showVocab("autoShot");
+    } else if (k === "r") {
+      startReload();
     } else if (k === " ") {
       e.preventDefault();
       if (cameraMode !== "orbit" && dodgeCooldown <= 0 && playerDownedTimer <= 0) {
@@ -1458,6 +1682,30 @@ async function init() {
 
     fireCooldown = Math.max(0, fireCooldown - dt);
 
+    // Tactical Reload Progress & Kill-Streak Combo Decay
+    if (reloadTimer > 0) {
+      reloadTimer = Math.max(0, reloadTimer - dt);
+      if (reloadTimer <= 0) {
+        ammo = MAX_AMMO;
+      }
+      updateAmmoHUD();
+    }
+    if (comboTimer > 0) {
+      comboTimer = Math.max(0, comboTimer - dt);
+      if (comboTimer <= 0) {
+        comboCount = 0;
+        updateAmmoHUD();
+      }
+    }
+
+    // Chain-reaction explosive barrel fuses
+    for (const b of warehouse.explosiveBarrels) {
+      if (!b.exploded && b.fuseTimer > 0) {
+        b.fuseTimer -= dt;
+        if (b.fuseTimer <= 0) detonateBarrel(b);
+      }
+    }
+
     // Player downed auto-recovery (with radial scatter + 2.2s i-frames!) & regen
     playerInvulnTimer = Math.max(0, playerInvulnTimer - dt);
     if (playerDownedTimer > 0) {
@@ -1706,19 +1954,20 @@ async function init() {
       }
     }
 
-    // Rifle sway (step-bob synced!) + crisp recoil + dodge tuck + damage flinch
+    // Rifle sway (step-bob synced!) + crisp recoil + tactical reload tilt + dodge tuck + damage flinch
     rifleRecoil = Math.max(0, rifleRecoil - dt * 1.15);
+    const reloadCurve = reloadTimer > 0 ? Math.sin((1.0 - reloadTimer / RELOAD_DURATION) * Math.PI) : 0;
     const stepBobY = Math.sin(elapsed * (speedMag > 4.0 ? 13 : speedMag > 0.5 ? 8.5 : 2.4)) * (speedMag > 0.5 ? 0.018 : 0.006);
     const stepBobX = Math.cos(elapsed * (speedMag > 4.0 ? 6.5 : 4.25)) * (speedMag > 0.5 ? 0.014 : 0.0);
     rifle.position.set(
-      rifleBasePos.x + stepBobX + 0.08 * playerFlinchSide * flinchAmt + 0.07 * dodgeCurve,
-      rifleBasePos.y + stepBobY - 0.09 * flinchAmt - 0.42 * downedAmt - 0.26 * dodgeCurve,
-      rifleBasePos.z - rifleRecoil - 0.14 * flinchAmt - 0.12 * dodgeCurve
+      rifleBasePos.x + stepBobX + 0.08 * playerFlinchSide * flinchAmt + 0.07 * dodgeCurve - 0.05 * reloadCurve,
+      rifleBasePos.y + stepBobY - 0.09 * flinchAmt - 0.42 * downedAmt - 0.26 * dodgeCurve - 0.14 * reloadCurve,
+      rifleBasePos.z - rifleRecoil - 0.14 * flinchAmt - 0.12 * dodgeCurve - 0.04 * reloadCurve
     );
     rifle.rotation.set(
-      -rifleRecoil * 1.35 - 0.42 * flinchAmt + 0.55 * downedAmt + 0.28 * dodgeCurve,
-      0.28 * playerFlinchSide * flinchAmt - 0.35 * dodgeCurve,
-      0.24 * playerFlinchSide * flinchAmt - smoothStrafeLean * 0.65
+      -rifleRecoil * 1.35 - 0.42 * flinchAmt + 0.55 * downedAmt + 0.28 * dodgeCurve + 0.36 * reloadCurve,
+      0.28 * playerFlinchSide * flinchAmt - 0.35 * dodgeCurve - 0.42 * reloadCurve,
+      0.24 * playerFlinchSide * flinchAmt - smoothStrafeLean * 0.65 + 0.35 * reloadCurve
     );
 
     // Two-Handed 2-Bone Arm IK
@@ -1745,8 +1994,12 @@ async function init() {
       laserDot.visible = Boolean(rayInfo.hitZombie || rayInfo.hitObstacle);
     }
     reticleGroup.position.set(aimPoint.x, 0.025, aimPoint.z);
-    reticleGroup.scale.setScalar(1.0 + rifleRecoil * 3.8);
-    reticleMat.color.setHex(rayInfo.hitZombie ? 0xff3333 : 0x38bdf8);
+    reticleGroup.scale.setScalar(
+      reloadTimer > 0 ? 1.0 + Math.sin(elapsed * 14.0) * 0.14 : 1.0 + rifleRecoil * 3.8
+    );
+    reticleMat.color.setHex(
+      reloadTimer > 0 ? 0xfbbf24 : rayInfo.hitBarrel ? 0xff7722 : rayInfo.hitZombie ? 0xff3333 : 0x38bdf8
+    );
 
     // Unified Manual Hold-Fire & Smart Auto-Shot AFTER rifle & IK matrices are up-to-date (zero 1-frame tracer lag!)
     const wantManualFire = isPointerDown && cameraMode !== "orbit";
@@ -1874,6 +2127,46 @@ async function init() {
       impactLightTimer -= dt;
       if (impactLightTimer <= 0) impactLight.intensity = 0;
     }
+    if (explosionLightTimer > 0) {
+      explosionLightTimer = Math.max(0, explosionLightTimer - dt);
+      explosionLight.intensity = 165 * Math.pow(explosionLightTimer / 0.42, 1.6);
+    }
+    for (let i = explosionRings.length - 1; i >= 0; i--) {
+      const er = explosionRings[i];
+      er.age += dt;
+      if (er.age >= er.life) {
+        fxOverlayGroup.remove(er.mesh);
+        er.mesh.material.dispose();
+        explosionRings.splice(i, 1);
+      } else {
+        const et = er.age / er.life;
+        er.mesh.scale.setScalar(1.0 + et * 9.5);
+        er.mesh.material.opacity = (1.0 - et) * 0.9;
+      }
+    }
+    // Update pooled world-projected floating damage popups
+    for (let i = 0; i < dmgPopPool.length; i++) {
+      const p = dmgPopPool[i];
+      if (!p.active) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.active = false;
+        p.el.style.display = "none";
+      } else {
+        const pt = p.age / p.life;
+        _screenProj.copy(p.worldPos);
+        _screenProj.y += pt * 0.85;
+        _screenProj.project(camera);
+        if (_screenProj.z > 1) {
+          p.el.style.display = "none";
+        } else {
+          p.el.style.display = "block";
+          p.el.style.left = `${(_screenProj.x * 0.5 + 0.5) * window.innerWidth}px`;
+          p.el.style.top = `${(-_screenProj.y * 0.5 + 0.5) * window.innerHeight}px`;
+          p.el.style.opacity = String(1.0 - pt * pt);
+        }
+      }
+    }
     for (let i = tracers.length - 1; i >= 0; i--) {
       const tr = tracers[i];
       tr.age += dt;
@@ -1984,6 +2277,7 @@ async function init() {
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
     composer.setSize(window.innerWidth, window.innerHeight);
+    filmGradePass.uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);
   });
 
   window.__REALISM_LAB__ = {

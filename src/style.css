@@ -79,6 +79,96 @@ body {
   color: #64748b;
 }
 
+/* Tactical Magazine & Kill-Streak Combo Strip */
+.ammo-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  margin-top: 1px;
+}
+
+.ammo-label {
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+#ammo-value {
+  color: #fbbf24;
+}
+
+#ammo-value.reloading {
+  color: #38bdf8;
+}
+
+.ammo-bar-track {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+#ammo-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  transition: width 0.08s linear;
+}
+
+#ammo-bar-fill.reloading {
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+}
+
+.combo-badge {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fef08a;
+  background: rgba(234, 88, 12, 0.35);
+  border: 1px solid rgba(251, 146, 60, 0.65);
+  padding: 1px 6px;
+  border-radius: 999px;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.45);
+}
+
+.combo-badge.hidden {
+  display: none;
+}
+
+/* Pooled Floating World-Projected Damage & Crit Popups */
+#dmg-popups {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 22;
+  overflow: hidden;
+}
+
+.dmg-pop {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #f8fafc;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.92);
+  will-change: transform, opacity;
+  display: none;
+}
+
+.dmg-pop.crit {
+  font-size: 14px;
+  color: #fde047;
+  text-shadow: 0 0 10px rgba(245, 158, 11, 0.9), 0 1px 4px rgba(0, 0, 0, 0.95);
+}
+
+.dmg-pop.boom {
+  font-size: 17px;
+  color: #fb923c;
+  text-shadow: 0 0 14px rgba(239, 68, 68, 0.95), 0 1px 5px rgba(0, 0, 0, 0.95);
+}
+
 .anim-chip.accent {
   background: rgba(249, 115, 22, 0.22);
   border-color: rgba(251, 146, 60, 0.55);

@@ -9,10 +9,11 @@
   <body>
     <canvas id="scene-canvas"></canvas>
 
-    <!-- Full-Screen Crimson Damage Vignette & Directional Hit Flash -->
+    <!-- Full-Screen Crimson Damage Vignette, Floating Damage Popups & Hitmarker -->
     <div id="damage-vignette"></div>
     <div id="damage-banner" class="hidden">HIT TAKEN!</div>
     <div id="hitmarker" class="hidden"></div>
+    <div id="dmg-popups"></div>
 
     <!-- Top-Left Title & Quick Presets -->
     <div id="hud-top-left">
@@ -56,9 +57,16 @@
           <span>KILLS <strong id="kill-count">0</strong></span>
           <span class="fps-pill" id="fps-readout">60 FPS</span>
         </div>
+        <div class="ammo-row">
+          <span class="ammo-label">MAG <strong id="ammo-value">30 / 30</strong></span>
+          <span id="combo-badge" class="combo-badge hidden">×2 STREAK</span>
+        </div>
+        <div class="ammo-bar-track">
+          <div id="ammo-bar-fill" style="width: 100%"></div>
+        </div>
         <div class="combat-meta">
           <span id="status-pill" class="status-ok">COMBAT READY</span>
-          <span class="archetype-hint">Shambler · Runner · Brute</span>
+          <span class="archetype-hint">Shoot Red Barrels · R Reload</span>
         </div>
       </div>
     </div>
@@ -91,6 +99,7 @@
         <span><kbd>Space</kbd> Dodge</span>
         <span><kbd>Mouse</kbd> Aim</span>
         <span><kbd>Hold Click</kbd> Fire</span>
+        <span><kbd>R</kbd> Reload</span>
         <span><kbd>Q</kbd> Auto-Shot</span>
         <span><kbd>F</kbd> Flashlight</span>
         <span><kbd>C</kbd> <span id="cam-mode-label">Cam: Top-Down 3D</span></span>
