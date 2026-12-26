@@ -110,11 +110,15 @@ function createBloodDecalTexture() {
   return tex;
 }
 
-// ─── Renderer & Scene Setup ──────────────────────────────────────────────────
+// ─── Renderer & Scene Setup (Adaptive Desktop / Mobile GPU Profile) ─────────
+const isTouchDevice =
+  window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+const isMobile = isTouchDevice || window.innerWidth <= 920;
+
 const canvas = document.getElementById("scene-canvas");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: "high-performance" });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -155,7 +159,7 @@ gtaoPass.updateGtaoMaterial({
   distanceExponent: 1.6,
   thickness: 0.85,
   scale: 1.15,
-  samples: 12,
+  samples: 8,
 });
 gtaoPass.blendIntensity = 0.78;
 composer.addPass(gtaoPass);
@@ -255,10 +259,10 @@ const state = {
   emergency: true,
   fog: true,
   puddles: true,
-  planarReflect: true,
+  planarReflect: !isMobile,
   drips: true,
   wetness: true,
-  gtao: true,
+  gtao: !isMobile,
   tonemapping: true,
   bloom: true,
   filmGrade: true,
@@ -344,6 +348,7 @@ async function init() {
     pbr,
     waterNormal,
     puddleMask,
+    isMobile,
     loadedProps: {
       crate: crateGLTF.scene,
       pallet: palletGLTF.scene,
@@ -505,7 +510,8 @@ async function init() {
   const flashLight = new THREE.SpotLight(0xeef7ff, 54, 22, Math.PI / 5.4, 0.62, 1.45);
   flashLight.position.set(0.04, 0.05, 0.45);
   flashLight.castShadow = true;
-  flashLight.shadow.mapSize.set(2048, 2048);
+  const flashShadowRes = isMobile ? 1024 : 2048;
+  flashLight.shadow.mapSize.set(flashShadowRes, flashShadowRes);
   flashLight.shadow.bias = -0.00035;
   flashLight.shadow.normalBias = 0.02;
 
@@ -902,6 +908,17 @@ async function init() {
     playerFlinchTimer = 0;
     playerArmorFlash = 0;
     playerHurtFlash = 0;
+    dodgeTimer = 0;
+    dodgeCooldown = 0;
+    shoveTimer = 0;
+    shoveCooldown = 0;
+    lockedAutoTarget = null;
+    timeSinceLastShot = 99;
+    hitstopTimer = 0;
+    camShake = 0;
+    camKick.set(0, 0, 0);
+    explosionLightTimer = 0;
+    explosionLight.intensity = 0;
     ammo = MAX_AMMO;
     reloadTimer = 0;
     comboCount = 0;
@@ -911,7 +928,7 @@ async function init() {
     opKnockVel.set(0, 0, 0);
     operator.position.set(-40.5, 0, 1.2);
     operator.rotation.y = Math.PI * 0.5;
-    warehouse.updateStreaming(operator.position.x);
+    warehouse.resetStreaming();
     lastShotYaw = operator.rotation.y;
     holdingShotFacing = true;
     for (const m of soldierMaterials) m.emissive.setRGB(0, 0, 0);
@@ -1130,6 +1147,15 @@ async function init() {
 
   const _muzzleWorld = new THREE.Vector3();
   const _forwardWorld = new THREE.Vector3();
+  const _rayEndWorld = new THREE.Vector3();
+  const _rayResult = {
+    start: _muzzleWorld,
+    end: _rayEndWorld,
+    forward: _forwardWorld,
+    hitZombie: null,
+    hitBarrel: null,
+    hitObstacle: false,
+  };
   function traceRifleRay() {
     muzzleAnchor.getWorldPosition(_muzzleWorld);
     _forwardWorld.set(0, 0, 1).applyQuaternion(operator.quaternion).normalize();
@@ -1152,7 +1178,7 @@ async function init() {
       }
     }
 
-    // Check interactive explosive fuel barrels along the ray (can be shot directly!)
+    // Check interactive explosive fuel barrels along the ray (tightened tolerance so walls always block!)
     for (const b of warehouse.explosiveBarrels) {
       if (b.exploded) continue;
       const t = intersectRayAABB2D(
@@ -1161,9 +1187,9 @@ async function init() {
         _forwardWorld.x,
         _forwardWorld.z,
         b.origCollider,
-        hitDist + 0.08
+        hitDist + 0.005
       );
-      if (t !== null && t <= hitDist + 0.06) {
+      if (t !== null && t <= hitDist + 0.005) {
         hitDist = t;
         hitBarrel = b;
         hitObstacle = true;
@@ -1186,9 +1212,18 @@ async function init() {
       hitObstacle = false;
     }
 
-    const end = _muzzleWorld.clone().addScaledVector(_forwardWorld, hitDist);
-    end.y = hitZombie ? 1.24 : hitBarrel ? 0.72 : hitObstacle ? 0.95 : Math.max(0.14, _muzzleWorld.y - hitDist * 0.04);
-    return { start: _muzzleWorld.clone(), end, forward: _forwardWorld.clone(), hitZombie, hitBarrel, hitObstacle };
+    _rayEndWorld.copy(_muzzleWorld).addScaledVector(_forwardWorld, hitDist);
+    _rayEndWorld.y = hitZombie
+      ? 1.24
+      : hitBarrel
+        ? 0.72
+        : hitObstacle
+          ? 0.95
+          : Math.max(0.14, _muzzleWorld.y - hitDist * 0.04);
+    _rayResult.hitZombie = hitZombie;
+    _rayResult.hitBarrel = hitBarrel;
+    _rayResult.hitObstacle = hitObstacle;
+    return _rayResult;
   }
 
   function detonateBarrel(barrel) {
@@ -1215,7 +1250,7 @@ async function init() {
     const ringMesh = new THREE.Mesh(explosionRingGeom, ringMat);
     ringMesh.position.set(barrel.x, 0.06, barrel.z);
     fxOverlayGroup.add(ringMesh);
-    explosionRings.push({ mesh: ringMesh, age: 0, life: 0.44 });
+    explosionRings.push({ mesh: ringMesh, age: 0, life: 0.44, startScale: 1.0, maxScale: 9.5, startOpacity: 0.92 });
 
     // Fiery ember + smoke blast burst
     for (let i = 0; i < 24; i++) {
@@ -1275,6 +1310,8 @@ async function init() {
   }
 
   const tracers = [];
+  const _negFwd = new THREE.Vector3();
+  const _popScratch = new THREE.Vector3();
   function fireWeapon() {
     if (playerDownedTimer > 0 || reloadTimer > 0) return;
     if (ammo <= 0) {
@@ -1302,7 +1339,7 @@ async function init() {
     timeSinceLastShot = 0;
     spawnGunSmoke(start);
 
-    impactLight.position.copy(end).add(new THREE.Vector3(0, 0.15, 0));
+    impactLight.position.set(end.x, end.y + 0.15, end.z);
     impactLight.color.setHex(hitZombie ? 0xff4433 : hitBarrel ? 0xff7722 : 0xffc066);
     impactLight.intensity = hitZombie || hitBarrel ? 12 : 8;
     impactLightTimer = 0.05;
@@ -1314,14 +1351,15 @@ async function init() {
       const { killed } = swarm.damageZombie(hitZombie, forward, dmg);
       sound.playZombieHit(killed, isCrit);
       spawnImpactBurst(end, true, forward);
-      if (isCrit) spawnImpactBurst(end, false, forward.clone().negate());
+      if (isCrit) spawnImpactBurst(end, false, _negFwd.copy(forward).negate());
       spawnBloodDecal(
         hitZombie.root.position.x + forward.x * 0.55,
         hitZombie.root.position.z + forward.z * 0.55,
         killed ? 1.35 : 0.85
       );
+      _popScratch.set(hitZombie.root.position.x, 1.85, hitZombie.root.position.z);
       spawnDamagePopup(
-        new THREE.Vector3(hitZombie.root.position.x, 1.85, hitZombie.root.position.z),
+        _popScratch,
         isCrit ? `CRIT -${dmg}!` : `-${dmg}`,
         isCrit ? "crit" : ""
       );
@@ -1338,16 +1376,17 @@ async function init() {
       updatePlayerHUD();
     } else if (hitBarrel) {
       sound.playSurfaceImpact();
-      spawnImpactBurst(end, false, forward.clone().negate());
+      spawnImpactBurst(end, false, _negFwd.copy(forward).negate());
       hitBarrel.hp--;
       if (hitBarrel.hp <= 0) {
         detonateBarrel(hitBarrel);
       } else {
-        spawnDamagePopup(new THREE.Vector3(hitBarrel.x, 1.35, hitBarrel.z), "IGNITING!", "crit");
+        _popScratch.set(hitBarrel.x, 1.35, hitBarrel.z);
+        spawnDamagePopup(_popScratch, "IGNITING!", "crit");
       }
     } else {
       sound.playSurfaceImpact();
-      spawnImpactBurst(end, false, forward.clone().negate());
+      spawnImpactBurst(end, false, _negFwd.copy(forward).negate());
     }
 
     if (ammo <= 0) startReload();
@@ -1451,14 +1490,20 @@ async function init() {
     if (chk) chk.checked = state.autoShot;
   };
 
+  // Mobile Virtual Twin-Stick & Touch Controls State
+  let touchMoveX = 0;
+  let touchMoveZ = 0;
+  let touchMoveSprint = false;
+  let touchFiring = false;
+
   function performDodge() {
     if (cameraMode === "orbit" || dodgeCooldown > 0 || playerDownedTimer > 0) return;
-    let dx = 0, dz = 0;
+    let dx = touchMoveX, dz = touchMoveZ;
     if (keys.has("w") || keys.has("arrowup")) dz -= 1;
     if (keys.has("s") || keys.has("arrowdown")) dz += 1;
     if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
     if (keys.has("d") || keys.has("arrowright")) dx += 1;
-    if (dx === 0 && dz === 0) {
+    if (Math.hypot(dx, dz) < 0.12) {
       if (Math.hypot(opVel.x, opVel.z) > 0.35) {
         dodgeDir.set(opVel.x, 0, opVel.z).normalize();
       } else {
@@ -1495,6 +1540,18 @@ async function init() {
       const dot = nx * fwd.x + nz * fwd.z;
       // 115° wide forward rifle-butt sweep (dot > 0.38) OR 1.45m close-quarters 360° panic shove!
       if (dot >= 0.38 || d <= 1.45) {
+        // Line-of-sight wall/gate check so melee shove cannot hit zombies through locked steel gates or walls!
+        let blockedByWall = false;
+        if (d > 0.3) {
+          for (const box of warehouse.colliders) {
+            if (intersectRayAABB2D(operator.position.x, operator.position.z, nx, nz, box, d - 0.25) !== null) {
+              blockedByWall = true;
+              break;
+            }
+          }
+        }
+        if (blockedByWall) continue;
+
         pushDir.set(nx, 0, nz);
         const { killed } = swarm.damageZombie(z, pushDir, 1);
         z.knockVel.copy(pushDir).multiplyScalar(8.4 * z.archetype.knockResist);
@@ -1513,7 +1570,7 @@ async function init() {
       }
     }
 
-    // Crisp kinetic shove shockwave ring in front of the operator (inside fxOverlayGroup -> zero GTAO!)
+    // Crisp kinetic shove shockwave ring in front of the operator (compact 3.2m max radius, never barrel-sized!)
     const sMat = new THREE.MeshBasicMaterial({
       color: hitCount > 0 ? 0x38bdf8 : 0x94a3b8,
       transparent: true,
@@ -1526,7 +1583,7 @@ async function init() {
     sRing.position.set(operator.position.x + fwd.x * 0.9, 0.12, operator.position.z + fwd.z * 0.9);
     sRing.scale.setScalar(0.6);
     fxOverlayGroup.add(sRing);
-    explosionRings.push({ mesh: sRing, age: 0, life: 0.24 });
+    explosionRings.push({ mesh: sRing, age: 0, life: 0.24, startScale: 0.6, maxScale: 2.6, startOpacity: 0.72 });
 
     sound.playShove(hitCount);
     domStatusPill.className = "status-dodge";
@@ -1600,6 +1657,19 @@ async function init() {
 
   canvas.addEventListener("pointerdown", (e) => {
     if (cameraMode === "orbit") return;
+    // Touch drags on the canvas aim smoothly toward the touch point (firing is controlled by FIRE button or Auto-Shot!)
+    if (e.pointerType === "touch") {
+      lastCanvasMouseX = e.clientX;
+      lastCanvasMouseY = e.clientY;
+      lastMouseScreenX = e.clientX;
+      lastMouseScreenY = e.clientY;
+      mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      hasMouseMoved = true;
+      timeSinceMouseMove = 0;
+      holdingShotFacing = false;
+      return;
+    }
     if (e.button === 0) {
       isPointerDown = true;
       lastCanvasMouseX = e.clientX;
@@ -1628,9 +1698,111 @@ async function init() {
       performMeleeShove();
     }
   });
-  window.addEventListener("pointerup", () => {
-    isPointerDown = false;
+  window.addEventListener("pointerup", (e) => {
+    if (e.pointerType !== "touch") isPointerDown = false;
   });
+
+  // ─── Virtual Floating Thumbstick & Mobile Tactical Action Buttons ──────────
+  const touchMoveZone = document.getElementById("touch-move-zone");
+  const joystickKnob = document.getElementById("joystick-knob");
+  let movePointerId = null;
+  let joyOriginX = 0;
+  let joyOriginY = 0;
+  const JOY_MAX_R = 44;
+
+  if (touchMoveZone && joystickKnob) {
+    const resetJoystick = () => {
+      movePointerId = null;
+      touchMoveX = 0;
+      touchMoveZ = 0;
+      touchMoveSprint = false;
+      touchMoveZone.classList.remove("active", "sprinting");
+      joystickKnob.style.transform = "translate3d(0px, 0px, 0px)";
+    };
+
+    const updateJoystick = (clientX, clientY) => {
+      const dx = clientX - joyOriginX;
+      const dy = clientY - joyOriginY;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(dist, JOY_MAX_R);
+      const ang = Math.atan2(dy, dx);
+      const kx = Math.cos(ang) * clamped;
+      const ky = Math.sin(ang) * clamped;
+      joystickKnob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
+      const mag = clamped / JOY_MAX_R;
+      if (mag > 0.14) {
+        touchMoveX = kx / JOY_MAX_R;
+        touchMoveZ = ky / JOY_MAX_R;
+        touchMoveSprint = mag > 0.76;
+        touchMoveZone.classList.toggle("sprinting", touchMoveSprint);
+      } else {
+        touchMoveX = 0;
+        touchMoveZ = 0;
+        touchMoveSprint = false;
+        touchMoveZone.classList.remove("sprinting");
+      }
+    };
+
+    touchMoveZone.addEventListener("pointerdown", (e) => {
+      if (movePointerId !== null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      movePointerId = e.pointerId;
+      touchMoveZone.setPointerCapture(e.pointerId);
+      const rect = touchMoveZone.getBoundingClientRect();
+      joyOriginX = rect.left + rect.width * 0.5;
+      joyOriginY = rect.top + rect.height * 0.5;
+      touchMoveZone.classList.add("active");
+      updateJoystick(e.clientX, e.clientY);
+    });
+    touchMoveZone.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== movePointerId) return;
+      e.preventDefault();
+      updateJoystick(e.clientX, e.clientY);
+    });
+    touchMoveZone.addEventListener("pointerup", (e) => {
+      if (e.pointerId === movePointerId) resetJoystick();
+    });
+    touchMoveZone.addEventListener("pointercancel", (e) => {
+      if (e.pointerId === movePointerId) resetJoystick();
+    });
+  }
+
+  const btnTouchFire = document.getElementById("btn-touch-fire");
+  if (btnTouchFire) {
+    let firePointerId = null;
+    btnTouchFire.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      firePointerId = e.pointerId;
+      btnTouchFire.setPointerCapture(e.pointerId);
+      touchFiring = true;
+      btnTouchFire.classList.add("pressed");
+    });
+    const endFire = (e) => {
+      if (e.pointerId !== firePointerId) return;
+      firePointerId = null;
+      touchFiring = false;
+      btnTouchFire.classList.remove("pressed");
+    };
+    btnTouchFire.addEventListener("pointerup", endFire);
+    btnTouchFire.addEventListener("pointercancel", endFire);
+  }
+
+  const bindTouchAction = (id, fn) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.add("pressed");
+      fn();
+      setTimeout(() => el.classList.remove("pressed"), 140);
+    });
+  };
+  bindTouchAction("btn-touch-shove", performMeleeShove);
+  bindTouchAction("btn-touch-dodge", performDodge);
+  bindTouchAction("btn-touch-reload", startReload);
 
   // ─── Realism Lab Toggles & Presets ─────────────────────────────────────────
   function applyAllSettings() {
@@ -1780,11 +1952,30 @@ async function init() {
     e.target.textContent = muted ? "SFX: OFF" : "SFX: ON";
   });
 
-  document.getElementById("btn-collapse").addEventListener("click", (e) => {
-    const panel = document.getElementById("realism-panel");
-    panel.classList.toggle("collapsed");
-    e.target.textContent = panel.classList.contains("collapsed") ? "+" : "−";
+  const realismPanel = document.getElementById("realism-panel");
+  const btnCollapse = document.getElementById("btn-collapse");
+  const setPanelCollapsed = (collapsed) => {
+    realismPanel.classList.toggle("collapsed", collapsed);
+    btnCollapse.textContent = collapsed ? "+" : "−";
+  };
+  btnCollapse.addEventListener("click", () => {
+    setPanelCollapsed(!realismPanel.classList.contains("collapsed"));
   });
+
+  const btnMobileSettings = document.getElementById("btn-mobile-settings");
+  if (btnMobileSettings) {
+    btnMobileSettings.addEventListener("click", () => {
+      setPanelCollapsed(!realismPanel.classList.contains("collapsed"));
+    });
+  }
+  const btnMobileCam = document.getElementById("btn-mobile-cam");
+  if (btnMobileCam) {
+    btnMobileCam.addEventListener("click", () => {
+      const nextIdx = (CAM_ORDER.indexOf(cameraMode) + 1) % CAM_ORDER.length;
+      setCameraMode(CAM_ORDER[nextIdx]);
+    });
+  }
+  if (isMobile) setPanelCollapsed(true);
 
   const conceptModal = document.getElementById("concept-modal");
   document.getElementById("btn-concept").addEventListener("click", () => conceptModal.classList.remove("hidden"));
@@ -1793,6 +1984,7 @@ async function init() {
     if (e.target === conceptModal) conceptModal.classList.add("hidden");
   });
 
+  syncUI();
   applyAllSettings();
   syncAutoShotUI();
   updatePlayerHUD();
@@ -1822,6 +2014,7 @@ async function init() {
   let fpsAccum = 0;
   let lastFps = 60;
   let hudSyncTimer = 0;
+  let miniMapTimer = 0;
 
   // 2D Tactical Radar Mini-Map Renderer (all 5 continuous sectors + live loaded vs. dormant chunk streaming state!)
   function drawMiniMap(mission, elapsed) {
@@ -2098,6 +2291,11 @@ async function init() {
       if (keys.has("a") || keys.has("arrowleft")) mx -= 1;
       if (keys.has("d") || keys.has("arrowright")) mx += 1;
 
+      if (Math.hypot(touchMoveX, touchMoveZ) > 0.05) {
+        mx += touchMoveX;
+        mz += touchMoveZ;
+      }
+
       // Native Browser Gamepad API (Twin-Stick: L-Stick Move, R-Stick Aim, RT Fire, A/B Dodge, RB Shove, X Reload, Y Auto-Shot)
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       const pad = pads && (pads[0] || pads[1] || pads[2] || pads[3]);
@@ -2142,7 +2340,7 @@ async function init() {
     }
 
     const hasInput = Math.hypot(mx, mz) > 0.05;
-    const sprinting = hasInput && (keys.has("shift") || gpSprint);
+    const sprinting = hasInput && (keys.has("shift") || gpSprint || touchMoveSprint);
 
     if (dodgeTimer > 0) {
       dodgeTimer -= dt;
@@ -2421,8 +2619,8 @@ async function init() {
       reloadTimer > 0 ? 0xfbbf24 : rayInfo.hitBarrel ? 0xff7722 : rayInfo.hitZombie ? 0xff3333 : 0x38bdf8
     );
 
-    // Unified Manual Hold-Fire (Mouse / Gamepad RT) & Smart Auto-Shot AFTER rifle & IK matrices are up-to-date!
-    const wantManualFire = (isPointerDown || gpFire) && cameraMode !== "orbit";
+    // Unified Manual Hold-Fire (Mouse / Gamepad RT / Mobile FIRE Button) & Smart Auto-Shot AFTER rifle & IK matrices are up-to-date!
+    const wantManualFire = (isPointerDown || gpFire || touchFiring) && cameraMode !== "orbit";
     const wantAutoFire =
       state.autoShot &&
       state.zombieAI &&
@@ -2520,7 +2718,11 @@ async function init() {
       waypointBeacon.visible = false;
     }
 
-    drawMiniMap(mission, elapsed);
+    miniMapTimer -= dt;
+    if (miniMapTimer <= 0) {
+      drawMiniMap(mission, elapsed);
+      miniMapTimer = 0.05;
+    }
 
     hudSyncTimer -= dt;
     if (hudSyncTimer <= 0) {
@@ -2612,8 +2814,8 @@ async function init() {
         explosionRings.splice(i, 1);
       } else {
         const et = er.age / er.life;
-        er.mesh.scale.setScalar(1.0 + et * 9.5);
-        er.mesh.material.opacity = (1.0 - et) * 0.9;
+        er.mesh.scale.setScalar((er.startScale ?? 1.0) + et * (er.maxScale ?? 9.5));
+        er.mesh.material.opacity = (1.0 - et) * (er.startOpacity ?? 0.9);
       }
     }
     // Update pooled world-projected floating damage popups
@@ -2696,6 +2898,13 @@ async function init() {
     const sx = camShake > 0.005 ? Math.sin(elapsed * 26.0) * camShake * 0.42 : 0;
     const sy = camShake > 0.005 ? Math.cos(elapsed * 21.0) * camShake * 0.30 : 0;
 
+    const effectiveZoom =
+      camera.aspect < 0.85
+        ? topDownZoom * 1.38
+        : camera.aspect < 1.15
+          ? topDownZoom * 1.16
+          : topDownZoom;
+
     if (cameraMode === "topdown") {
       // Gentle damped look-ahead (clamped to ±0.85m and slowly smoothed so Auto-Shot target switches NEVER jerk the camera!)
       const rawAheadX = usingAutoAim ? 0 : (aimPoint.x - operator.position.x) * 0.14;
@@ -2707,11 +2916,11 @@ async function init() {
       );
       _smoothLookAhead.lerp(_camLookAhead, 1.0 - Math.exp(-2.8 * dt));
 
-      const zTilt = topDownZoom * 0.24;
+      const zTilt = effectiveZoom * 0.24;
       const focusX = operator.position.x + _smoothLookAhead.x;
       const focusZ = operator.position.z * 0.82 + _smoothLookAhead.z - 0.3;
 
-      _desiredCam.set(focusX + camKick.x + sx, topDownZoom + sy, focusZ + zTilt + camKick.z);
+      _desiredCam.set(focusX + camKick.x + sx, effectiveZoom + sy, focusZ + zTilt + camKick.z);
       camera.position.lerp(_desiredCam, 1.0 - Math.exp(-6.2 * dt));
 
       _lookTarget.set(focusX + camKick.x * 0.25, 0.5, focusZ + camKick.z * 0.25);
@@ -2726,7 +2935,7 @@ async function init() {
       );
       _smoothLookAhead.lerp(_camLookAhead, 1.0 - Math.exp(-2.8 * dt));
 
-      const scale = topDownZoom / 14.2;
+      const scale = effectiveZoom / 14.2;
       const focusX = operator.position.x + _smoothLookAhead.x + 0.6;
       const focusZ = operator.position.z * 0.78 + _smoothLookAhead.z - 0.5;
 
@@ -2748,8 +2957,10 @@ async function init() {
   }
 
   window.addEventListener("resize", () => {
+    const mobileNow = isTouchDevice || window.innerWidth <= 920;
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobileNow ? 1.5 : 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     composer.setSize(window.innerWidth, window.innerHeight);
     filmGradePass.uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);

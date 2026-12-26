@@ -175,7 +175,9 @@ export function buildWarehouseEnvMap(renderer) {
   return rt.texture;
 }
 
-export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProps }) {
+export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProps, isMobile = false }) {
+  const shadowRes = isMobile ? 1024 : 2048;
+  const reflectorRes = isMobile ? 512 : 1024;
   const colliders = [];
   const addCollider = (cx, cz, halfW, halfD) => {
     colliders.push({
@@ -387,14 +389,14 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   eastWallN.position.set(W / 2, H / 2, -5.9);
   eastWallN.receiveShadow = true;
   eastWallN.castShadow = true;
-  scene.add(eastWallN);
+  chunkWarehouse.add(eastWallN);
   addCollider(W / 2, -5.9, 0.28, 3.12);
 
   const eastWallS = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.35, 1.55, 6.2)), corrugatedMat);
   eastWallS.position.set(W / 2, 0.775, 5.9);
   eastWallS.receiveShadow = true;
   eastWallS.castShadow = true;
-  scene.add(eastWallS);
+  chunkWarehouse.add(eastWallS);
   addCollider(W / 2, 5.9, 0.28, 3.12);
 
   // Loading bay doorway steel jambs, overhead lintel + partially rolled-up shutter & glowing green EXIT sign
@@ -447,7 +449,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   const exitSignOuter = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 1.05), exitSignMats);
   exitSignOuter.position.set(W / 2 + 0.35, 3.88, 0);
   doorHeaderGroup.add(exitSignOuter);
-  scene.add(doorHeaderGroup);
+  chunkWarehouse.add(doorHeaderGroup);
 
   const exitSignLight = new THREE.PointLight(0x22f09a, 8, 7.5, 1.7);
   exitSignLight.position.set(W / 2 - 0.55, 3.65, 0);
@@ -458,24 +460,26 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     jamb.position.set(W / 2, H / 2, jz);
     jamb.castShadow = true;
     jamb.receiveShadow = true;
-    scene.add(jamb);
+    chunkWarehouse.add(jamb);
   }
 
   const southWall = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(W, 0.85, 0.35)), corrugatedMat);
   southWall.position.set(0, 0.425, D / 2);
   southWall.receiveShadow = true;
-  scene.add(southWall);
+  chunkWarehouse.add(southWall);
 
-  // Architectural concrete wall curbs anchoring North & West walls to slab
+  // Architectural concrete wall curbs anchoring North & split West walls cleanly around Gate 1 (zero doorway curb obstruction!)
   const curbNorth = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(W - 0.3, 0.24, 0.42)), concreteMat);
   curbNorth.position.set(0, 0.12, -D / 2 + 0.18);
   curbNorth.receiveShadow = true;
-  scene.add(curbNorth);
+  chunkWarehouse.add(curbNorth);
 
-  const curbWest = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.42, 0.24, D - 0.3)), concreteMat);
-  curbWest.position.set(-W / 2 + 0.18, 0.12, 0);
-  curbWest.receiveShadow = true;
-  scene.add(curbWest);
+  for (const cz of [-5.75, 5.75]) {
+    const curbW = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(0.42, 0.24, 6.2)), concreteMat);
+    curbW.position.set(-W / 2 + 0.18, 0.12, cz);
+    curbW.receiveShadow = true;
+    chunkWarehouse.add(curbW);
+  }
 
   // Faded Yellow/Black Industrial Safety Hazard Floor Stripes (bay lane markings)
   const decorGroup = new THREE.Group();
@@ -560,7 +564,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       g.add(m);
     }
     g.position.set(x, H / 2, z);
-    scene.add(g);
+    chunkWarehouse.add(g);
     addCollider(x, z, 0.35, 0.35);
   };
 
@@ -577,7 +581,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   const backGirder = new THREE.Mesh(ensureUV2(new THREE.BoxGeometry(W - 0.5, 0.32, 0.28)), rustMetalMat);
   backGirder.position.set(0, H - 0.35, -5.0);
   backGirder.castShadow = true;
-  scene.add(backGirder);
+  chunkWarehouse.add(backGirder);
 
   // ── 4. Overhead Leaking Pipe Network + Blender Red Gate Valves ──────────────
   const pipeGroup = new THREE.Group();
@@ -631,7 +635,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       pipeGroup.add(valve);
     }
   }
-  scene.add(pipeGroup);
+  chunkWarehouse.add(pipeGroup);
 
   // ── 5. Organically Feathered Reflective Water Puddles & Wet Concrete Halos ──
   const puddleGroup = new THREE.Group();
@@ -832,9 +836,9 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
 
   const planarReflector = new Reflector(new THREE.PlaneGeometry(W - 1.2, D - 1.2), {
     clipBias: 0.003,
-    textureWidth: 1024,
-    textureHeight: 1024,
-    multisample: 4,
+    textureWidth: reflectorRes,
+    textureHeight: reflectorRes,
+    multisample: isMobile ? 0 : 2,
     shader: planarPuddleShader,
   });
   planarReflector.rotation.x = -Math.PI / 2;
@@ -992,7 +996,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       clone.scale.setScalar(c.s);
       clone.position.set(c.x, c.y || 0, c.z);
       clone.rotation.y = c.ry;
-      scene.add(clone);
+      chunkWarehouse.add(clone);
       if (!c.y) addCollider(c.x, c.z, c.s * 0.54, c.s * 0.54);
     }
   }
@@ -1220,7 +1224,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       clone.scale.setScalar(c.s);
       clone.position.set(c.x, c.y, c.z);
       clone.rotation.y = c.ry;
-      scene.add(clone);
+      chunkWarehouse.add(clone);
       if (c.y === 0) addCollider(c.x, c.z, 0.45, 0.35);
     }
   }
@@ -1237,7 +1241,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       clone.scale.setScalar(1.15);
       clone.position.set(s.x, 0, s.z);
       clone.rotation.y = s.ry;
-      scene.add(clone);
+      chunkWarehouse.add(clone);
       addCollider(s.x, s.z, 0.24, 0.24);
     }
   }
@@ -1254,7 +1258,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       clone.scale.setScalar(1.45);
       clone.position.set(a.x, a.y, a.z);
       clone.rotation.y = a.ry;
-      scene.add(clone);
+      chunkWarehouse.add(clone);
     }
   }
 
@@ -1268,7 +1272,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       mapPropMaterials(clone, { PalletWood: woodMat });
       clone.position.set(p.x, 0, p.z);
       clone.rotation.y = p.ry;
-      scene.add(clone);
+      chunkWarehouse.add(clone);
     }
   }
 
@@ -1289,6 +1293,9 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       clone.scale.setScalar(d.s);
       clone.position.set(d.x, 0, d.z);
       clone.rotation.y = d.ry;
+      clone.traverse((child) => {
+        if (child.isMesh) child.castShadow = false;
+      });
       chunkWarehouse.add(clone);
     }
   }
@@ -1306,7 +1313,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       mapPropMaterials(clone, { RackSteel: rustMetalMat, RackWood: woodMat });
       clone.position.set(r.x, 0, r.z);
       clone.rotation.y = r.ry;
-      scene.add(clone);
+      chunkWarehouse.add(clone);
       addCollider(r.x, r.z, r.hw, r.hd);
     }
   }
@@ -1324,7 +1331,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
         pbr.registerModelMaterial(c.material);
       }
     });
-    scene.add(box);
+    chunkWarehouse.add(box);
   }
 
   const sparkLight = new THREE.PointLight(0x7dd3fc, 0, 8.5, 1.8);
@@ -1403,13 +1410,13 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     overheadShafts.push(shaft);
 
     fixGroup.position.set(cfg.x, 4.38, cfg.z);
-    scene.add(fixGroup);
+    chunkWarehouse.add(fixGroup);
 
     const spot = new THREE.SpotLight(cfg.color, cfg.intensity, 18, Math.PI / 2.55, 0.68, 1.45);
     spot.position.set(cfg.x, 4.25, cfg.z);
     spot.target.position.set(cfg.x, 0, cfg.z + 0.5);
     spot.castShadow = true;
-    spot.shadow.mapSize.set(2048, 2048);
+    spot.shadow.mapSize.set(shadowRes, shadowRes);
     spot.shadow.bias = -0.0004;
     spot.shadow.normalBias = 0.025;
     scene.add(spot);
@@ -1431,7 +1438,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
         pbr.registerModelMaterial(c.material);
       }
     });
-    scene.add(sconce);
+    chunkWarehouse.add(sconce);
   }
 
   const emergencyLight = new THREE.PointLight(0xff2c1a, 19, 13, 1.6);
@@ -2115,6 +2122,13 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   // Initial streaming pass at Sector 1 insertion point (-40.5)
   updateStreaming(-40.5);
 
+  function resetStreaming() {
+    for (const chunk of worldChunks) {
+      chunk.everLoaded = chunk.id <= 1;
+    }
+    updateStreaming(-40.5);
+  }
+
   let extractionReady = false;
   function setExtractionReady(ready) {
     extractionReady = ready;
@@ -2169,11 +2183,13 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       }
     }
 
-    // Periodic electrical spark showers from wall breaker box near leaking pipe
-    nextSparkTimer -= dt;
-    if (nextSparkTimer <= 0) {
-      triggerElectricalSparks();
-      nextSparkTimer = 3.2 + Math.random() * 3.8;
+    // Periodic electrical spark showers from wall breaker box near leaking pipe (only while Sector 3 is streamed in!)
+    if (warehouseChunkActive) {
+      nextSparkTimer -= dt;
+      if (nextSparkTimer <= 0) {
+        triggerElectricalSparks();
+        nextSparkTimer = 3.2 + Math.random() * 3.8;
+      }
     }
     if (sparkLightTimer > 0) {
       sparkLightTimer -= dt;
@@ -2375,6 +2391,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     resetGates,
     worldChunks,
     updateStreaming,
+    resetStreaming,
     extractionPos: EXTRACTION_POS,
     setExtractionReady,
     triggerBarrelExplosion,

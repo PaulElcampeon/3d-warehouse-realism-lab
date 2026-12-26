@@ -2,8 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>3D Realism Lab — Warehouse Showcase</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b1220'/><circle cx='16' cy='16' r='8' fill='%2338bdf8'/></svg>" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -72,6 +76,8 @@
         <button class="preset-btn active" id="btn-autoshot" title="Toggle Auto-Shot (Q)">Auto-Shot: ON</button>
         <button class="preset-btn" id="btn-audio" title="Toggle Combat Audio">SFX: ON</button>
         <a class="preset-btn" href="/docs.html" target="_blank" style="text-decoration: none">Docs ↗</a>
+        <button class="preset-btn mobile-only" id="btn-mobile-cam" title="Switch Camera">Cam</button>
+        <button class="preset-btn mobile-only" id="btn-mobile-settings" title="Realism Controls">⚙ Lab</button>
       </div>
 
       <div class="preset-row" id="camera-row">
@@ -292,6 +298,24 @@
           <button id="btn-close-concept">✕</button>
         </div>
         <img src="/concept-topdown.jpg" alt="Top-down 3D warehouse concept art" />
+      </div>
+    </div>
+
+    <!-- Mobile Touch Twin-Stick & Tactical Action Overlay (auto-visible on touch / compact screens) -->
+    <div id="mobile-controls" aria-label="Touch Controls">
+      <div id="touch-move-zone">
+        <div id="joystick-base">
+          <div id="joystick-knob"></div>
+        </div>
+        <span class="touch-zone-hint">MOVE / SPRINT</span>
+      </div>
+      <div id="mobile-actions">
+        <div class="mobile-action-arc">
+          <button class="touch-btn secondary" id="btn-touch-reload" type="button">RELOAD</button>
+          <button class="touch-btn secondary" id="btn-touch-dodge" type="button">DODGE</button>
+          <button class="touch-btn shove" id="btn-touch-shove" type="button">SHOVE</button>
+        </div>
+        <button class="touch-btn fire" id="btn-touch-fire" type="button">FIRE</button>
       </div>
     </div>
 

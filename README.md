@@ -15,13 +15,18 @@ Interactive **Three.js PBR Realism Lab** and playable **5-Sector Continuous Line
 - **3-Way Camera System**: `Top-Down 3D` (default wide `21.5m` zoom, scroll / `-` `+` range `8.5m–32m`, overhead pipe cutaway), `Isometric 3/4`, and obstacle-aware `Orbit Inspect`.
 - **Tactile Combat, Silky Steadicam Auto-Shot, RMB Melee Shove & Twin-Stick Gamepad**: Toggleable `Auto-Shot` (`Q` / HUD pill, ON by default with on-screen frustum + sticky-lock hysteresis, `2.8s` clean Mouse-vs-Auto-Aim handoff, and zero gunfire camera shake/dizziness), **Smart Shot & Out-of-Combat Travel Facing**, **Right-Click (`RMB` / `E` / `V`) Tactical Rifle-Butt Melee Shove** (works while reloading!), native **Twin-Stick Gamepad** support, **30-round tactical magazine** with `R` reload, **Critical Hits**, **Kill-Streak Combos**, pooled world-projected floating damage popups, **7 shootable Explosive Red Fuel Barrels** (AoE blast + chain detonation + scorch craters), analytical 2-Bone Arm IK, directional locomotion & `Space` dive-dodge, brass shell casings, radial starburst muzzle flash, 5-tap micro-sharpen film grading, and zero-dependency procedural Web Audio SFX.
 - **60–75 FPS 16-Zombie Pooled Encounter Engine**: Pre-allocated `SkeletonUtils.clone` pool across 3 sculpted GLB archetypes (*Shambler*, *Runner*, *Brute*), Boids separation + 2-iteration positional relaxation, flank-ring encirclement, 4-gate funneling, and 5-sector mission progression.
-- **Full Technical Handbook & Asset Pipeline Docs**: Open [`/docs.html`](public/docs.html) (or click **Docs ↗** inside the live HUD) for the full Render Graph diagram, 22-GLB Asset Pipeline inventory, Deep-Dive Technical Lingo Glossary, and 18-Bug Hunt Log.
+- **Mobile Touch Controls & Adaptive GPU Performance**: Playable on phones & tablets in both **Mobile Portrait (`390×844`)** and **Mobile Landscape (`844×390`)** with safe-area insets, an auto-collapsed slide-over Realism Lab drawer (`⚙ Lab`), floating left virtual thumbstick (auto-sprint at `> 76%` deflection), right-side canvas touch-drag aim, ergonomic `FIRE` / `SHOVE` / `DODGE` / `RELOAD` touch buttons, and portrait adaptive camera zoom (`×1.38`). Adaptive GPU scaling caps mobile pixel ratio at `1.5×`, drops mobile shadows to `1024px`, drops planar reflector to `512px`, lazy-loads procedural PNG fallback maps (~60 MB & ~120 MB GPU VRAM saved on startup), throttles mini-map redraws to `20Hz`, and holds a steady **60 FPS** across all 3 viewports (`0` console/network errors).
+- **Cloudflare Workers + Static Assets Ready**: Pre-configured via [`wrangler.jsonc`](wrangler.jsonc) (`warehouse-realism-lab`) with local `wrangler` CLI (`npm run deploy` / `npm run cf:dev`).
+- **Full Technical Handbook & Asset Pipeline Docs**: Open [`/docs.html`](public/docs.html) (or click **Docs ↗** inside the live HUD) for the full Render Graph diagram, 22-GLB Asset Pipeline inventory, Deep-Dive Technical Lingo Glossary, and 23-Bug Hunt Log.
 
-## Quick Start
+## Quick Start & Deploy
 ```bash
 npm install
 npm run dev            # Live game at http://localhost:5173/ and docs at /docs.html
 npm run build          # Production build (dist/)
+npx wrangler login     # One-time Cloudflare OAuth sign-in
+npm run deploy         # Build + deploy live to Cloudflare Workers Static Assets
+npm run cf:dev         # Local Cloudflare Workers preview at http://localhost:8787
 npm run bake:textures  # Re-bake 1024px Rust procedural PBR maps
 npm run bake:models    # Re-export all 13 Blender 5.3 industrial/harbor props & .blend scenes
 ```

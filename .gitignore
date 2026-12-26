@@ -3,5 +3,6 @@ dist/
 tools/pbr-baker/target/
 tools/blender/scenes/*.blend1
 .asset-forge-stage/
+.wrangler/
 .DS_Store
 *.log

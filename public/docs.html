@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Warehouse Realism Lab — Technical Architecture, Lingo &amp; Asset Pipeline Docs</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b1220'/><circle cx='16' cy='16' r='8' fill='%2338bdf8'/></svg>" />
     <style>
       :root {
         --bg: #080b0f;
@@ -689,6 +690,7 @@
           <li><strong>Zombie Secondary Bone Layer &amp; Synced Claw Swings</strong>: Archetype-tuned gait speeds (frantic <code>1.52×</code> Runners, stomping <code>0.72×</code> Brutes), procedural <code>head</code> twitches, snarling <code>jaw</code> snaps during lunges, directional left/right bullet twists, smooth rising spawn emergence, and claw damage synced to the <code>Attack</code> clip apex (~46%).</li>
           <li><strong>Interactive Explosive Red Fuel Barrels &amp; Tactical Reload</strong>: 4 glowing-collar fuel drums placed across the warehouse and docks ignite on shot 1 and detonate on shot 2—triggering a <code>4.2m</code> AoE shockwave (<code>5 DMG</code> + radial knockback), chain-fusing neighboring barrels, scorch craters, fiery particle bursts, and wave-clear respawn. Paired with a <strong>30-round carbine magazine</strong> (auto-reloads on empty or press <kbd>R</kbd> anytime with rifle-tilt reload animation), close-range/precision <strong>Critical Hits</strong> (<code>CRIT -2!</code>), kill-streak combo badges (<code>×2 STREAK</code> → <code>×5 ON FIRE!</code>), and 8-node pooled world-projected damage popups.</li>
           <li><strong>Ballistic Feedback &amp; Procedural Web Audio</strong>: Radial starburst muzzle flash + warm dynamic muzzle, impact &amp; explosion lights, spinning brass shell casings, shared matte-wet crimson blood decals, screen-space red/gold <code>×</code> hitmarkers, crimson hurt vignette + chromatic aberration spike, procedural skeletal flinch + kneeling downed recovery with <code>2.2s</code> shield, and zero-dependency synthesized SFX (carbine shot, 3-stage tactical reload, crit chime, deep fireball barrel explosion, claw hit, dodge, and splash).</li>
+          <li><strong>Mobile Touch Twin-Stick &amp; Adaptive GPU Profile</strong>: Responsive portrait (<code>390×844</code>) and landscape (<code>844×390</code>) layouts with safe-area insets, an auto-collapsed slide-over Realism drawer (<code>⚙ Lab</code>), a floating virtual left thumbstick (auto-sprint past <code>76%</code> deflection), right-side canvas touch-drag aim, ergonomic <code>FIRE</code> / <code>SHOVE</code> / <code>DODGE</code> / <code>RELOAD</code> buttons, and portrait adaptive camera zoom (<code>×1.38</code>). On mobile GPUs, pixel ratio caps at <code>1.5×</code>, shadow maps drop to <code>1024px</code>, planar reflector drops to <code>512px</code> (<code>multisample: 0</code>), GTAO &amp; planar reflection default off (still toggleable live!), procedural PNG textures lazy-load only when 2K scans are toggled off (~60 MB &amp; ~120 MB VRAM saved on startup), mini-map redraws throttle to <code>20Hz</code>, and raycasts use zero-allocation scratch vectors—holding a locked <strong>60 FPS</strong> across desktop HD, mobile landscape, and mobile portrait.</li>
         </ul>
       </section>
 
@@ -721,19 +723,20 @@
         <ul>
           <li><strong>Live 5-Sector Chunk-Streaming Mini-Map &amp; 3D Navigation</strong>: Top HUD renders all 5 connected sectors (bright = streamed IN, dimmed dashed = dormant/unloaded), live <code>CHUNKS X/5</code> badge, red/green security gates, barrels, hostiles, compass distance (<code>14m E</code>), diegetic 3D ground chevron orbiting the soldier, and pulsing gate waypoint rings.</li>
           <li><strong>Clean Pool Recycling &amp; Multi-Gate Funneling</strong>: All 16 skinned zombies are pre-allocated once via <code>SkeletonUtils.clone</code> and funnel cleanly across all 4 open gate thresholds (<code>x = -26, -11, +11, +28</code>) with Boids separation and 2-iteration hard positional relaxation.</li>
+          <li><strong>Mobile Touch Twin-Stick &amp; Adaptive GPU Profile</strong>: Responsive portrait (<code>390×844</code>) and landscape (<code>844×390</code>) layouts with safe-area insets, an auto-collapsed slide-over Realism drawer (<code>⚙ Lab</code>), a floating virtual left thumbstick (auto-sprint past <code>76%</code> deflection), right-side canvas touch-drag aim, ergonomic <code>FIRE</code> / <code>SHOVE</code> / <code>DODGE</code> / <code>RELOAD</code> buttons, and portrait adaptive camera zoom (<code>×1.38</code>). On mobile GPUs, pixel ratio caps at <code>1.5×</code>, shadow maps drop to <code>1024px</code>, planar reflector drops to <code>512px</code> (<code>multisample: 0</code>), GTAO &amp; planar reflection default off (still toggleable live!), procedural PNG textures lazy-load only when 2K scans are toggled off (~60 MB &amp; ~120 MB VRAM saved on startup), mini-map redraws throttle to <code>20Hz</code>, and raycasts use zero-allocation scratch vectors—holding a locked <strong>60 FPS</strong> across desktop HD, mobile landscape, and mobile portrait.</li>
         </ul>
       </section>
 
       <!-- 11. QA & BUG HUNT LOG -->
       <section id="qa">
-        <h2>QA Performance Benchmarks &amp; 18-Bug Hunt Log</h2>
+        <h2>QA Performance Benchmarks &amp; 23-Bug Hunt Log</h2>
         <div class="grid-3">
-          <div class="stat"><div class="val">70–76 FPS</div><div class="lbl">S1 Railyard · 3 Sculpted Zombie GLBs (1440×900)</div></div>
-          <div class="stat"><div class="val">89–95 FPS</div><div class="lbl">Clay / Greybox &amp; Flat Presets</div></div>
-          <div class="stat"><div class="val">0 Errors</div><div class="lbl">Console / WebGL &amp; 50/50 HTTP 200</div></div>
+          <div class="stat"><div class="val">60–76 FPS</div><div class="lbl">Desktop HD (1440×900) · Mobile Landscape &amp; Portrait</div></div>
+          <div class="stat"><div class="val">~60 MB Saved</div><div class="lbl">Lazy Procedural Maps · Adaptive Mobile GPU Profile</div></div>
+          <div class="stat"><div class="val">0 Errors</div><div class="lbl">12/12 Multi-Viewport WebGL QA &amp; Zero 404s</div></div>
         </div>
 
-        <h3>18 Bugs &amp; Environment Refinements Caught &amp; Fixed</h3>
+        <h3>23 Bugs &amp; Environment Refinements Caught &amp; Fixed</h3>
         <table>
           <thead>
             <tr><th>#</th><th>Issue Discovered</th><th>Root Cause &amp; Verified Fix</th><th>Status</th></tr>
@@ -757,18 +760,30 @@
             <tr><td>16</td><td>Residual damage flash/knockback on <code>Reset Wave 1</code> &amp; silent <code>+5 Swarm</code> cap</td><td>Cleared <code>opKnockVel</code>, <code>playerFlinchTimer</code>, <code>playerArmorFlash</code>, <code>playerHurtFlash</code>, and soldier emissive tints on mission reset, and added a <code>SWARM AT MAX (16/16)</code> HUD banner when the pool is full.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>17</td><td>Jagged/dizzy camera jitter &amp; target ping-ponging during Auto-Shot</td><td>Added sticky target-lock hysteresis (<code>2.0m</code> switch margin), eliminated random white-noise gunfire camera shake/kick/hitstop, replaced explosion/hit tremor with smooth damped sine waves, softly damped Steadicam look-ahead (disabled during Auto-Shot target switches), and softened muzzle light exponential fade.</td><td><span class="bug-fixed">FIXED</span></td></tr>
             <tr><td>18</td><td>Raw wall edges on Gates 0 &amp; 1, bulky pier side blocks, smooth container roofs &amp; Blender backup clutter</td><td>Added steel doorway jambs/lintels/threshold stripes to Gates 0 &amp; 1, replaced pier side blocks with open-sightline steel post-and-rail fencing, added a steel rail buffer stop &amp; barrier coping caps in S1, mapped 2K corrugated PBR materials to all 4 shipping containers, capped floor blood decals at 12, and pruned obsolete <code>.blend</code>/<code>.blend1</code> &amp; <code>/tmp</code> files.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>19</td><td>Concrete curb strip ran across Gate 1 floor doorway (<code>x = -11</code>)</td><td>Split <code>curbWest</code> into north/south segments (<code>cz = ±5.75</code>, length <code>6.2m</code>) leaving the entire <code>z ∈ [-2.5, +2.5]</code> doorway threshold cleanly flush.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>20</td><td>Sector 3 warehouse props stayed visible after chunk unloading &amp; off-screen breaker sparks fired</td><td>Reparented all Sector 3 walls, I-beams, pipes, crates, racks, lamps, and signs into <code>chunkWarehouse</code> and gated breaker-box sparks on <code>warehouseChunkActive</code> so distant chunks cull 100% of Sector 3 draw calls.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>21</td><td>Melee shove ring scaled to 10.5m like a barrel blast &amp; could hit zombies through locked gates</td><td>Added per-ring <code>startScale</code> / <code>maxScale</code> (<code>0.6 → 3.2</code> for shove vs <code>1.0 → 10.5</code> for fuel barrels) and added a <code>intersectRayAABB2D</code> wall/gate line-of-sight guard inside <code>performMeleeShove()</code>.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>22</td><td>Barrel raycast tolerance (+0.06m) could graze barrels behind thin walls &amp; incomplete mission reset</td><td>Tightened barrel tolerance to <code>+0.005m</code> and expanded <code>restartFullMission()</code> to clear dodge/shove cooldowns, <code>lockedAutoTarget</code>, hitstop, shake/kick, explosion light, and chunk <code>everLoaded</code> streaming state.</td><td><span class="bug-fixed">FIXED</span></td></tr>
+            <tr><td>23</td><td>Eager dual-texture download (~60 MB unused PNGs) &amp; missing favicon 404</td><td>Lazy-loaded Rust procedural <code>.png</code> maps in <code>PBRMaterialRegistry</code> only when 2K scans are turned off, and added inline SVG favicons to <code>index.html</code> and <code>docs.html</code> for zero console 404s.</td><td><span class="bug-fixed">FIXED</span></td></tr>
           </tbody>
         </table>
       </section>
 
       <!-- 12. COMMANDS -->
       <section id="commands">
-        <h2>Build &amp; Asset Pipeline CLI Commands</h2>
+        <h2>Build, Cloudflare Workers Deploy &amp; Asset Pipeline CLI</h2>
         <pre><code># Run live Vite dev server (Game at http://localhost:5173/ · Docs at /docs.html)
 npm run dev
 
 # Build optimized production bundle (dist/)
 npm run build
+
+# Deploy live to Cloudflare Workers + Static Assets (wrangler.jsonc)
+npx wrangler login     # First-time OAuth browser approval (if token expired)
+npm run deploy         # Builds dist/ and deploys to warehouse-realism-lab.&lt;subdomain&gt;.workers.dev
+
+# Local Cloudflare Workers emulation (http://localhost:8787)
+npm run cf:dev
 
 # Stage 1: Re-bake all 22 seamless 1024px procedural PBR textures with Rust
 npm run bake:textures
