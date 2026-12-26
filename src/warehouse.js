@@ -683,20 +683,36 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     emissiveIntensity: 0.75,
   });
 
-  const rippleGeom = new THREE.RingGeometry(0.095, 0.106, 40);
+  const rippleGeom = new THREE.RingGeometry(0.095, 0.106, 32);
   rippleGeom.rotateX(-Math.PI / 2);
 
-  const spawnRipple = (x, z, maxScale = 6.5) => {
+  // Pre-allocated ripple pool (zero runtime material creation/disposal!)
+  const MAX_RIPPLES = 24;
+  let rippleCursor = 0;
+  for (let i = 0; i < MAX_RIPPLES; i++) {
     const mat = new THREE.MeshBasicMaterial({
       color: 0xaad8f5,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.0,
       depthWrite: false,
     });
     const ring = new THREE.Mesh(rippleGeom, mat);
-    ring.position.set(x, 0.018, z);
+    ring.visible = false;
     dripGroup.add(ring);
-    ripples.push({ mesh: ring, age: 0, life: 1.2, maxScale });
+    ripples.push({ mesh: ring, active: false, age: 0, life: 1.2, maxScale: 6.5 });
+  }
+
+  const spawnRipple = (x, z, maxScale = 6.5) => {
+    const r = ripples[rippleCursor];
+    rippleCursor = (rippleCursor + 1) % MAX_RIPPLES;
+    r.active = true;
+    r.age = 0;
+    r.life = 1.2;
+    r.maxScale = maxScale;
+    r.mesh.position.set(x, 0.018, z);
+    r.mesh.scale.set(1, 1, 1);
+    r.mesh.material.opacity = 0.28;
+    r.mesh.visible = true;
   };
 
   const quadGeom = new THREE.PlaneGeometry(1, 1);
@@ -873,7 +889,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   dctx.fillRect(0, 0, 64, 64);
   const dustTex = new THREE.CanvasTexture(dustCanvas);
 
-  const dustCount = 240;
+  const dustCount = isMobile ? 90 : 240;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
     dustPos[i * 3] = (Math.random() - 0.5) * (W - 2);
@@ -925,7 +941,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   }
   scene.add(mistGroup);
 
-  // Pooled glossy wet bootprint decals (alphaTest keeps GTAO clean — zero dark quad artifacts!)
+  // Pre-allocated pooled glossy wet bootprint decals (zero runtime material creation/disposal!)
   const footprintTex = createRadialSoftTexture(10, 12, 16, 0.92);
   const footprintGeom = new THREE.CircleGeometry(0.14, 14);
   footprintGeom.scale(0.65, 1.35, 1);
@@ -934,14 +950,10 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
   scene.add(footprintsGroup);
   const footprints = [];
   const MAX_FOOTPRINTS = 24;
+  let footprintCursor = 0;
   let footprintsAlbedoOn = true;
 
-  function spawnFootprint(x, z, yaw, sideOffset = 0.11) {
-    if (footprints.length >= MAX_FOOTPRINTS) {
-      const old = footprints.shift();
-      footprintsGroup.remove(old.mesh);
-      old.mesh.material.dispose();
-    }
+  for (let i = 0; i < MAX_FOOTPRINTS; i++) {
     const mat = new THREE.MeshStandardMaterial({
       map: footprintTex,
       roughness: 0.14,
@@ -951,13 +963,23 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       depthWrite: false,
     });
     const m = new THREE.Mesh(footprintGeom, mat);
+    m.visible = false;
+    footprintsGroup.add(m);
+    footprints.push({ mesh: m, active: false, age: 0, life: 5.5 });
+  }
+
+  function spawnFootprint(x, z, yaw, sideOffset = 0.11) {
+    const fp = footprints[footprintCursor];
+    footprintCursor = (footprintCursor + 1) % MAX_FOOTPRINTS;
     const rx = Math.cos(yaw) * sideOffset;
     const rz = -Math.sin(yaw) * sideOffset;
-    m.position.set(x + rx, 0.004, z + rz);
-    m.rotation.y = yaw;
-    m.visible = footprintsAlbedoOn;
-    footprintsGroup.add(m);
-    footprints.push({ mesh: m, age: 0, life: 5.5 });
+    fp.active = true;
+    fp.age = 0;
+    fp.life = 5.5;
+    fp.mesh.position.set(x + rx, 0.004, z + rz);
+    fp.mesh.rotation.y = yaw;
+    fp.mesh.material.opacity = 0.58;
+    fp.mesh.visible = footprintsAlbedoOn;
   }
 
   // ── 7. Place Upgraded Blender Props (Crates, Barrels, Pallets, Debris) ──────
@@ -1334,39 +1356,61 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     chunkWarehouse.add(box);
   }
 
-  const sparkLight = new THREE.PointLight(0x7dd3fc, 0, 8.5, 1.8);
-  sparkLight.position.set(breakerPos.x, breakerPos.y - 0.1, breakerPos.z + 0.45);
+  const sparkLight = new THREE.PointLight(0x7dd3fc, 0, 8.5, 1.0);
+  sparkLight.position.set(breakerPos.x, breakerPos.y - 0.1, breakerPos.z + 0.55);
   scene.add(sparkLight);
 
+  // Pre-allocated electrical spark pool (zero runtime material creation/disposal!)
+  const elecSparkGroup = new THREE.Group();
+  scene.add(elecSparkGroup);
   const elecSparks = [];
   const sparkGeom = new THREE.BoxGeometry(0.028, 0.028, 0.09);
+  const sparkMatLight = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const sparkMatCyan = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const MAX_ELEC_SPARKS = 16;
+  let elecSparkCursor = 0;
+  for (let i = 0; i < MAX_ELEC_SPARKS; i++) {
+    const m = new THREE.Mesh(sparkGeom, i % 2 === 0 ? sparkMatLight : sparkMatCyan);
+    m.visible = false;
+    elecSparkGroup.add(m);
+    elecSparks.push({ mesh: m, vel: new THREE.Vector3(), active: false, age: 0, life: 0.5 });
+  }
   let nextSparkTimer = 2.6;
   let sparkLightTimer = 0;
 
   function triggerElectricalSparks() {
-    sparkLight.intensity = 28;
+    sparkLight.intensity = 16;
     sparkLightTimer = 0.14;
-    for (let i = 0; i < 10; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? 0xe0f2fe : 0x38bdf8,
-        transparent: true,
-        opacity: 1.0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const m = new THREE.Mesh(sparkGeom, mat);
-      m.position.set(
+    for (let i = 0; i < 8; i++) {
+      const sp = elecSparks[elecSparkCursor];
+      elecSparkCursor = (elecSparkCursor + 1) % MAX_ELEC_SPARKS;
+      sp.active = true;
+      sp.age = 0;
+      sp.life = 0.45 + Math.random() * 0.3;
+      sp.mesh.position.set(
         breakerPos.x + (Math.random() - 0.5) * 0.35,
         breakerPos.y - 0.15 + (Math.random() - 0.5) * 0.25,
         breakerPos.z + 0.34
       );
-      const vel = new THREE.Vector3(
+      sp.mesh.scale.setScalar(1.0);
+      sp.mesh.visible = true;
+      sp.vel.set(
         (Math.random() - 0.5) * 2.8,
         0.5 + Math.random() * 1.8,
         0.8 + Math.random() * 2.2
       );
-      scene.add(m);
-      elecSparks.push({ mesh: m, vel, age: 0, life: 0.45 + Math.random() * 0.3 });
     }
   }
 
@@ -1415,7 +1459,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     const spot = new THREE.SpotLight(cfg.color, cfg.intensity, 18, Math.PI / 2.55, 0.68, 1.45);
     spot.position.set(cfg.x, 4.25, cfg.z);
     spot.target.position.set(cfg.x, 0, cfg.z + 0.5);
-    spot.castShadow = true;
+    spot.castShadow = !isMobile;
     spot.shadow.mapSize.set(shadowRes, shadowRes);
     spot.shadow.bias = -0.0004;
     spot.shadow.normalBias = 0.025;
@@ -2193,15 +2237,15 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     }
     if (sparkLightTimer > 0) {
       sparkLightTimer -= dt;
-      sparkLight.intensity = sparkLightTimer > 0 ? 22 * (sparkLightTimer / 0.14) : 0;
+      sparkLight.intensity = sparkLightTimer > 0 ? 16 * (sparkLightTimer / 0.14) : 0;
     }
-    for (let i = elecSparks.length - 1; i >= 0; i--) {
+    for (let i = 0; i < elecSparks.length; i++) {
       const sp = elecSparks[i];
+      if (!sp.active) continue;
       sp.age += dt;
       if (sp.age >= sp.life) {
-        scene.remove(sp.mesh);
-        sp.mesh.material.dispose();
-        elecSparks.splice(i, 1);
+        sp.active = false;
+        sp.mesh.visible = false;
       } else {
         sp.vel.y -= 9.8 * dt;
         sp.mesh.position.addScaledVector(sp.vel, dt);
@@ -2209,18 +2253,18 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
           sp.mesh.position.y = 0.02;
           sp.vel.y = Math.abs(sp.vel.y) * 0.4;
         }
-        sp.mesh.material.opacity = 1.0 - sp.age / sp.life;
+        sp.mesh.scale.setScalar(Math.max(0.05, 1.0 - sp.age / sp.life));
       }
     }
 
-    // Fade out wet bootprints smoothly over 5.5s
-    for (let i = footprints.length - 1; i >= 0; i--) {
+    // Fade out pooled wet bootprints smoothly over 5.5s
+    for (let i = 0; i < footprints.length; i++) {
       const fp = footprints[i];
+      if (!fp.active) continue;
       fp.age += dt;
       if (fp.age >= fp.life) {
-        footprintsGroup.remove(fp.mesh);
-        fp.mesh.material.dispose();
-        footprints.splice(i, 1);
+        fp.active = false;
+        fp.mesh.visible = false;
       } else {
         fp.mesh.material.opacity = (1.0 - fp.age / fp.life) * 0.58;
       }
@@ -2243,15 +2287,15 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       }
     }
 
-    // Ripples
-    for (let i = ripples.length - 1; i >= 0; i--) {
+    // Pooled ripples
+    for (let i = 0; i < ripples.length; i++) {
       const r = ripples[i];
+      if (!r.active) continue;
       r.age += dt;
       const t = r.age / r.life;
       if (t >= 1.0) {
-        dripGroup.remove(r.mesh);
-        r.mesh.material.dispose();
-        ripples.splice(i, 1);
+        r.active = false;
+        r.mesh.visible = false;
       } else {
         const s = 1.0 + t * r.maxScale;
         r.mesh.scale.set(s, 1, s);
@@ -2405,6 +2449,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       mistGroup,
       decorGroup,
       footprintsGroup,
+      elecSparkGroup,
       dustPoints,
       rainLines,
       doorMoonShaft,
@@ -2416,7 +2461,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
     setAlbedoDecorVisible(v) {
       decorGroup.visible = v;
       footprintsAlbedoOn = v;
-      for (const fp of footprints) fp.mesh.visible = v;
+      for (const fp of footprints) fp.mesh.visible = v && fp.active;
       for (const b of explosiveBarrels) b.ring.visible = v;
       exitSignMat.map = v ? exitTex : null;
       exitSignMat.color.setHex(v ? 0xffffff : 0x8c9298);
@@ -2468,7 +2513,7 @@ export function buildWarehouse({ scene, pbr, waterNormal, puddleMask, loadedProp
       wetnessGroup.visible = v && warehouseChunkActive;
     },
     setShadowsEnabled(v) {
-      for (const l of overheadLights) l.castShadow = v;
+      for (const l of overheadLights) l.castShadow = v && !isMobile;
     },
     setTopDownCutaway(isTopDown) {
       mainPipe2.visible = !isTopDown;

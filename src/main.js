@@ -170,6 +170,18 @@ const bloomPass = new UnrealBloomPass(
   0.40,
   1.35
 );
+// Sanitize NaN / Infinity and clamp HDR peaks BEFORE Bloom mip blurs (prevents FP16 black-square explosions on shot!)
+if (bloomPass.materialHighPassFilter?.fragmentShader) {
+  bloomPass.materialHighPassFilter.fragmentShader =
+    bloomPass.materialHighPassFilter.fragmentShader.replace(
+      "vec4 texel = texture2D( tDiffuse, vUv );",
+      `vec4 texel = texture2D( tDiffuse, vUv );
+      if (isnan(texel.r) || isinf(texel.r)) texel.r = 0.0;
+      if (isnan(texel.g) || isinf(texel.g)) texel.g = 0.0;
+      if (isnan(texel.b) || isinf(texel.b)) texel.b = 0.0;
+      texel.rgb = clamp(texel.rgb, 0.0, 10.0);`
+    );
+}
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
@@ -189,6 +201,7 @@ const CinematicGradeShader = {
     }
   `,
   fragmentShader: /* glsl */ `
+    precision highp float;
     uniform sampler2D tDiffuse;
     uniform float uTime;
     uniform float uChromatic;
@@ -196,7 +209,17 @@ const CinematicGradeShader = {
     varying vec2 vUv;
 
     float rand(vec2 co) {
-      return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
+      vec3 p3 = fract(vec3(co.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    vec3 safeSample(vec2 uv) {
+      vec3 c = texture2D(tDiffuse, clamp(uv, 0.001, 0.999)).rgb;
+      if (isnan(c.r) || isinf(c.r)) c.r = 0.0;
+      if (isnan(c.g) || isinf(c.g)) c.g = 0.0;
+      if (isnan(c.b) || isinf(c.b)) c.b = 0.0;
+      return clamp(c, 0.0, 1.0);
     }
 
     void main() {
@@ -205,18 +228,19 @@ const CinematicGradeShader = {
 
       // Subtle radial edge chromatic aberration (spikes dynamically on zombie hit!)
       vec2 offset = centered * dist * uChromatic;
-      float r = texture2D(tDiffuse, vUv + offset).r;
-      float g = texture2D(tDiffuse, vUv).g;
-      float b = texture2D(tDiffuse, vUv - offset).b;
-      vec3 col = vec3(r, g, b);
+      vec3 col = vec3(
+        safeSample(vUv + offset).r,
+        safeSample(vUv).g,
+        safeSample(vUv - offset).b
+      );
 
       // Subtle 5-tap micro-contrast unsharp mask (makes 2K concrete cracks, timber planks & armor pop!)
       vec2 px = 1.0 / max(uResolution, vec2(1.0));
       vec3 blur = (
-        texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb +
-        texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb +
-        texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb +
-        texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb
+        safeSample(vUv + vec2(px.x, 0.0)) +
+        safeSample(vUv - vec2(px.x, 0.0)) +
+        safeSample(vUv + vec2(0.0, px.y)) +
+        safeSample(vUv - vec2(0.0, px.y))
       ) * 0.25;
       col += (col - blur) * 0.22;
 
@@ -233,8 +257,8 @@ const CinematicGradeShader = {
       float vig = smoothstep(0.96, 0.36, dist);
       col *= mix(0.66, 1.0, vig);
 
-      // Ultra-fine animated analog film grain (breaks up dark shadow banding!)
-      float grain = (rand(vUv * 800.0 + fract(uTime * 17.3)) - 0.5) * 0.024;
+      // Ultra-fine animated analog film grain (highp-safe hash, zero mobile artifacts!)
+      float grain = (rand(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5) * 0.022;
       col += grain;
 
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -264,8 +288,8 @@ const state = {
   wetness: true,
   gtao: !isMobile,
   tonemapping: true,
-  bloom: true,
-  filmGrade: true,
+  bloom: !isMobile,
+  filmGrade: !isMobile,
   autoShot: true,
   zombieAI: true,
   normalScale: 1.2,
@@ -273,8 +297,8 @@ const state = {
 };
 
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
-const pbr = new PBRMaterialRegistry(maxAniso);
-const { waterNormal, puddleMask } = loadWaterAssets(maxAniso);
+const pbr = new PBRMaterialRegistry(maxAniso, isMobile);
+const { waterNormal, puddleMask } = loadWaterAssets(maxAniso, isMobile);
 const gltfLoader = new GLTFLoader();
 const rgbeLoader = new RGBELoader();
 
@@ -549,7 +573,7 @@ async function init() {
   );
   scene.add(laserDot);
 
-  // Rising barrel gunsmoke wisps after firing
+  // Pre-allocated rising barrel gunsmoke wisp pool (zero per-shot SpriteMaterial creation!)
   const smokeCanvas = document.createElement("canvas");
   smokeCanvas.width = 64;
   smokeCanvas.height = 64;
@@ -560,24 +584,21 @@ async function init() {
   sctx.fillStyle = sgrad;
   sctx.fillRect(0, 0, 64, 64);
   const smokeTex = new THREE.CanvasTexture(smokeCanvas);
+  smokeTex.needsUpdate = true;
   const gunSmokes = [];
+  let gunSmokeCursor = 0;
   function spawnGunSmoke(pos) {
-    const smMat = new THREE.SpriteMaterial({
-      map: smokeTex,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-    });
-    const sp = new THREE.Sprite(smMat);
-    sp.position.copy(pos);
-    sp.scale.setScalar(0.24);
-    fxOverlayGroup.add(sp);
-    gunSmokes.push({
-      sprite: sp,
-      vel: new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.65 + Math.random() * 0.35, (Math.random() - 0.5) * 0.25),
-      age: 0,
-      life: 0.85,
-    });
+    if (gunSmokes.length === 0) return;
+    const gs = gunSmokes[gunSmokeCursor];
+    gunSmokeCursor = (gunSmokeCursor + 1) % gunSmokes.length;
+    gs.active = true;
+    gs.age = 0;
+    gs.life = 0.72;
+    gs.sprite.position.copy(pos);
+    gs.sprite.scale.setScalar(0.24);
+    gs.sprite.material.opacity = 0.36;
+    gs.sprite.visible = true;
+    gs.vel.set((Math.random() - 0.5) * 0.25, 0.65 + Math.random() * 0.35, (Math.random() - 0.5) * 0.25);
   }
 
   // Soft Organic Radial Star-Burst Muzzle Flash Texture (no sharp geometric rectangles!)
@@ -613,11 +634,12 @@ async function init() {
   flashStarGroup.visible = false;
   rifle.add(flashStarGroup);
 
-  const muzzleLight = new THREE.PointLight(0xffb44c, 0, 12, 1.7);
-  muzzleLight.position.set(0.0, 0.06, 0.66);
+  // Linear decay (1.0) & safe offset prevent 0-distance inverse-square FP16 overflow (zero Bloom NaN black squares!)
+  const muzzleLight = new THREE.PointLight(0xffb44c, 0, 11, 1.0);
+  muzzleLight.position.set(0.0, 0.14, 0.86);
   rifle.add(muzzleLight);
 
-  const impactLight = new THREE.PointLight(0xffb44c, 0, 6.5, 2.0);
+  const impactLight = new THREE.PointLight(0xffb44c, 0, 6.5, 1.0);
   scene.add(impactLight);
   let impactLightTimer = 0;
 
@@ -682,11 +704,12 @@ async function init() {
   let comboCount = 0;
   let comboTimer = 0;
 
-  // Dedicated dynamic explosion flash light & expanding shockwave rings
-  const explosionLight = new THREE.PointLight(0xff6a1a, 0, 18.0, 1.5);
+  // Dedicated dynamic explosion flash light (linear decay = zero FP16 NaN blowup!) & pooled shockwave rings
+  const explosionLight = new THREE.PointLight(0xff6a1a, 0, 18.0, 1.0);
   scene.add(explosionLight);
   let explosionLightTimer = 0;
   const explosionRings = [];
+  let explosionRingCursor = 0;
   const explosionRingGeom = new THREE.RingGeometry(0.28, 0.52, 32);
   explosionRingGeom.rotateX(-Math.PI / 2);
 
@@ -1014,10 +1037,92 @@ async function init() {
 
   document.getElementById("btn-reset-wave").addEventListener("click", restartFullMission);
 
-  // ─── 4. Physical Ballistics: Shell Casings, Blood Decals, Particles & Ray ──
+  // ─── 4. Pre-Allocated Zero-Allocation Combat FX Pools (Zero GC / Zero Black Squares!) ──
   const impactParticles = [];
   const particleGeom = new THREE.BoxGeometry(0.042, 0.042, 0.042);
-  const MAX_PARTICLES = 120;
+  const particleMats = {
+    blood: new THREE.MeshBasicMaterial({ color: 0xa31012 }),
+    spark: new THREE.MeshBasicMaterial({ color: 0xffc857 }),
+    emberHi: new THREE.MeshBasicMaterial({ color: 0xffdf70 }),
+    emberMid: new THREE.MeshBasicMaterial({ color: 0xff5512 }),
+    emberDark: new THREE.MeshBasicMaterial({ color: 0x33221a }),
+  };
+  const MAX_PARTICLES = isMobile ? 48 : 84;
+  let particleCursor = 0;
+  for (let i = 0; i < MAX_PARTICLES; i++) {
+    const m = new THREE.Mesh(particleGeom, particleMats.spark);
+    m.visible = false;
+    fxOverlayGroup.add(m);
+    impactParticles.push({ mesh: m, vel: new THREE.Vector3(), active: false, age: 0, life: 0.4, baseScale: 1.0 });
+  }
+
+  // Pre-allocated gunsmoke sprites (never create/dispose SpriteMaterial while shooting!)
+  const MAX_SMOKES = isMobile ? 6 : 12;
+  for (let i = 0; i < MAX_SMOKES; i++) {
+    const smMat = new THREE.SpriteMaterial({
+      map: smokeTex,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(smMat);
+    sp.visible = false;
+    fxOverlayGroup.add(sp);
+    gunSmokes.push({ sprite: sp, vel: new THREE.Vector3(), active: false, age: 0, life: 0.72 });
+  }
+
+  // Pre-allocated shockwave rings (shove & barrel explosion!)
+  const MAX_RINGS = 6;
+  for (let i = 0; i < MAX_RINGS; i++) {
+    const rMat = new THREE.MeshBasicMaterial({
+      color: 0xff8a24,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const rMesh = new THREE.Mesh(explosionRingGeom, rMat);
+    rMesh.visible = false;
+    fxOverlayGroup.add(rMesh);
+    explosionRings.push({ mesh: rMesh, active: false, age: 0, life: 0.44, startScale: 1.0, maxScale: 9.5, startOpacity: 0.9 });
+  }
+
+  function spawnShockwaveRing(x, y, z, colorHex, life, startScale, maxScale, startOpacity) {
+    const er = explosionRings[explosionRingCursor];
+    explosionRingCursor = (explosionRingCursor + 1) % MAX_RINGS;
+    er.active = true;
+    er.age = 0;
+    er.life = life;
+    er.startScale = startScale;
+    er.maxScale = maxScale;
+    er.startOpacity = startOpacity;
+    er.mesh.material.color.setHex(colorHex);
+    er.mesh.material.opacity = startOpacity;
+    er.mesh.position.set(x, y, z);
+    er.mesh.scale.setScalar(startScale);
+    er.mesh.visible = true;
+  }
+
+  // Pre-allocated bullet tracer pool (1 shared unit-length cylinder scaled along Z — zero per-shot CylinderGeometry!)
+  const sharedTracerGeom = new THREE.CylinderGeometry(0.015, 0.008, 1.0, 6);
+  sharedTracerGeom.rotateX(Math.PI / 2);
+  const tracers = [];
+  const MAX_TRACERS = 12;
+  let tracerCursor = 0;
+  for (let i = 0; i < MAX_TRACERS; i++) {
+    const tMat = new THREE.MeshBasicMaterial({
+      color: 0xffe494,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const m = new THREE.Mesh(sharedTracerGeom, tMat);
+    m.visible = false;
+    fxOverlayGroup.add(m);
+    tracers.push({ mesh: m, active: false, age: 0, life: 0.085 });
+  }
 
   const shellCasings = [];
   const shellGeom = new THREE.CylinderGeometry(0.008, 0.008, 0.036, 8);
@@ -1027,7 +1132,21 @@ async function init() {
     roughness: 0.28,
     metalness: 0.92,
   });
-  const MAX_SHELLS = 36;
+  const MAX_SHELLS = isMobile ? 16 : 32;
+  let shellCursor = 0;
+  for (let i = 0; i < MAX_SHELLS; i++) {
+    const mesh = new THREE.Mesh(shellGeom, shellMat);
+    mesh.visible = false;
+    fxOverlayGroup.add(mesh);
+    shellCasings.push({
+      mesh,
+      vel: new THREE.Vector3(),
+      spin: new THREE.Vector3(),
+      active: false,
+      age: 0,
+      life: 2.0,
+    });
+  }
 
   const bloodDecalTex = createBloodDecalTexture();
   const bloodDecalGeom = new THREE.PlaneGeometry(1.15, 1.15);
@@ -1042,80 +1161,77 @@ async function init() {
     depthWrite: false,
   });
   const bloodDecals = [];
+  const MAX_BLOOD_DECALS = 12;
+  let bloodDecalCursor = 0;
+  for (let i = 0; i < MAX_BLOOD_DECALS; i++) {
+    const m = new THREE.Mesh(bloodDecalGeom, bloodDecalMat);
+    m.visible = false;
+    fxOverlayGroup.add(m);
+    bloodDecals.push({ mesh: m, active: false });
+  }
 
   function clearBloodDecals() {
-    while (bloodDecals.length > 0) {
-      const m = bloodDecals.shift();
-      fxOverlayGroup.remove(m);
+    for (const d of bloodDecals) {
+      d.active = false;
+      d.mesh.visible = false;
     }
   }
 
   function spawnBloodDecal(x, z, scale = 1.0) {
-    const m = new THREE.Mesh(bloodDecalGeom, bloodDecalMat);
-    m.position.set(x, 0.015, z);
-    m.rotation.y = Math.random() * Math.PI * 2;
-    m.scale.setScalar(scale * (0.75 + Math.random() * 0.45));
-    m.visible = state.albedo;
-    fxOverlayGroup.add(m);
-    bloodDecals.push(m);
-    if (bloodDecals.length > 12) {
-      const old = bloodDecals.shift();
-      fxOverlayGroup.remove(old);
-    }
+    const d = bloodDecals[bloodDecalCursor];
+    bloodDecalCursor = (bloodDecalCursor + 1) % MAX_BLOOD_DECALS;
+    d.active = true;
+    d.mesh.position.set(x, 0.015, z);
+    d.mesh.rotation.y = Math.random() * Math.PI * 2;
+    d.mesh.scale.setScalar(scale * (0.75 + Math.random() * 0.45));
+    d.mesh.visible = state.albedo;
   }
 
+  const _shellPos = new THREE.Vector3();
+  const _shellRight = new THREE.Vector3();
   function spawnShellCasing() {
-    if (shellCasings.length >= MAX_SHELLS) {
-      const old = shellCasings.shift();
-      fxOverlayGroup.remove(old.mesh);
-    }
-    const pos = new THREE.Vector3();
-    ejectAnchor.getWorldPosition(pos);
-    const rightDir = new THREE.Vector3(-1, 0, 0).applyQuaternion(operator.quaternion).normalize();
-    const mesh = new THREE.Mesh(shellGeom, shellMat);
-    mesh.position.copy(pos);
-    mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-    fxOverlayGroup.add(mesh);
-
-    const vel = rightDir
-      .multiplyScalar(1.8 + Math.random() * 1.1)
-      .add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.5 + Math.random() * 0.8, (Math.random() - 0.5) * 0.6));
-    shellCasings.push({
-      mesh,
-      vel,
-      spin: new THREE.Vector3(14 + Math.random() * 12, 10 + Math.random() * 10, 12),
-      age: 0,
-      life: 2.2,
-    });
+    const s = shellCasings[shellCursor];
+    shellCursor = (shellCursor + 1) % MAX_SHELLS;
+    ejectAnchor.getWorldPosition(_shellPos);
+    _shellRight.set(-1, 0, 0).applyQuaternion(operator.quaternion).normalize();
+    s.active = true;
+    s.age = 0;
+    s.life = 2.0;
+    s.mesh.position.copy(_shellPos);
+    s.mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    s.mesh.visible = true;
+    const spd = 1.8 + Math.random() * 1.1;
+    s.vel.set(
+      _shellRight.x * spd + (Math.random() - 0.5) * 0.6,
+      1.5 + Math.random() * 0.8,
+      _shellRight.z * spd + (Math.random() - 0.5) * 0.6
+    );
+    s.spin.set(14 + Math.random() * 12, 10 + Math.random() * 10, 12);
   }
 
   function spawnImpactBurst(pos, isBlood, dirHint = null) {
-    const count = isBlood ? 16 : 10;
-    const color = isBlood ? 0xa31012 : 0xffc857;
+    const count = isMobile ? (isBlood ? 7 : 5) : (isBlood ? 12 : 8);
+    const mat = isBlood ? particleMats.blood : particleMats.spark;
     for (let i = 0; i < count; i++) {
-      if (impactParticles.length >= MAX_PARTICLES) {
-        const old = impactParticles.shift();
-        fxOverlayGroup.remove(old.mesh);
-        old.mesh.material.dispose();
-      }
-      const mat = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.96,
-      });
-      const m = new THREE.Mesh(particleGeom, mat);
-      m.position.copy(pos);
-      m.scale.setScalar(isBlood ? 0.7 + Math.random() * 1.0 : 0.6 + Math.random() * 0.7);
-      const speed = isBlood ? 2.4 + Math.random() * 3.8 : 2.8 + Math.random() * 3.6;
+      const p = impactParticles[particleCursor];
+      particleCursor = (particleCursor + 1) % MAX_PARTICLES;
+      p.active = true;
+      p.age = 0;
+      p.life = 0.32 + Math.random() * 0.24;
+      p.baseScale = isBlood ? 0.7 + Math.random() * 0.95 : 0.6 + Math.random() * 0.65;
+      p.mesh.material = mat;
+      p.mesh.position.copy(pos);
+      p.mesh.scale.setScalar(p.baseScale);
+      p.mesh.visible = true;
+      const speed = isBlood ? 2.4 + Math.random() * 3.6 : 2.8 + Math.random() * 3.4;
       const angle = Math.random() * Math.PI * 2;
-      const vel = new THREE.Vector3(
-        Math.cos(angle) * speed * (dirHint ? 0.55 : 1.0),
-        0.9 + Math.random() * 2.5,
-        Math.sin(angle) * speed * (dirHint ? 0.55 : 1.0)
+      const spread = dirHint ? 0.55 : 1.0;
+      p.vel.set(
+        Math.cos(angle) * speed * spread,
+        0.9 + Math.random() * 2.4,
+        Math.sin(angle) * speed * spread
       );
-      if (dirHint) vel.addScaledVector(dirHint, speed * 0.95);
-      fxOverlayGroup.add(m);
-      impactParticles.push({ mesh: m, vel, age: 0, life: 0.34 + Math.random() * 0.28 });
+      if (dirHint) p.vel.addScaledVector(dirHint, speed * 0.92);
     }
   }
 
@@ -1232,43 +1348,31 @@ async function init() {
 
     const center = new THREE.Vector3(barrel.x, 0.85, barrel.z);
     sound.playExplosion();
-    explosionLight.position.set(barrel.x, 1.5, barrel.z);
-    explosionLight.intensity = 165;
+    explosionLight.position.set(barrel.x, 1.85, barrel.z);
+    explosionLight.intensity = 48;
     explosionLightTimer = 0.42;
     camShake = Math.max(camShake, 0.52);
     hitstopTimer = 0.042;
 
-    // Expanding fiery floor shockwave ring (inside fxOverlayGroup -> zero GTAO artifacts!)
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xff8a24,
-      transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const ringMesh = new THREE.Mesh(explosionRingGeom, ringMat);
-    ringMesh.position.set(barrel.x, 0.06, barrel.z);
-    fxOverlayGroup.add(ringMesh);
-    explosionRings.push({ mesh: ringMesh, age: 0, life: 0.44, startScale: 1.0, maxScale: 9.5, startOpacity: 0.92 });
+    // Pooled fiery floor shockwave ring (zero runtime material allocation!)
+    spawnShockwaveRing(barrel.x, 0.06, barrel.z, 0xff8a24, 0.44, 1.0, 9.5, 0.92);
 
-    // Fiery ember + smoke blast burst
-    for (let i = 0; i < 24; i++) {
-      if (impactParticles.length >= MAX_PARTICLES) {
-        const old = impactParticles.shift();
-        fxOverlayGroup.remove(old.mesh);
-        old.mesh.material.dispose();
-      }
-      const col = i % 3 === 0 ? 0xffdf70 : i % 3 === 1 ? 0xff5512 : 0x33221a;
-      const pMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 });
-      const mesh = new THREE.Mesh(particleGeom, pMat);
-      mesh.position.copy(center);
-      mesh.scale.setScalar(1.4 + Math.random() * 1.8);
+    // Pooled fiery ember + smoke blast burst
+    const blastCount = isMobile ? 14 : 22;
+    for (let i = 0; i < blastCount; i++) {
+      const p = impactParticles[particleCursor];
+      particleCursor = (particleCursor + 1) % MAX_PARTICLES;
+      p.active = true;
+      p.age = 0;
+      p.life = 0.42 + Math.random() * 0.32;
+      p.baseScale = 1.4 + Math.random() * 1.6;
+      p.mesh.material = i % 3 === 0 ? particleMats.emberHi : i % 3 === 1 ? particleMats.emberMid : particleMats.emberDark;
+      p.mesh.position.copy(center);
+      p.mesh.scale.setScalar(p.baseScale);
+      p.mesh.visible = true;
       const ang = Math.random() * Math.PI * 2;
-      const spd = 2.5 + Math.random() * 6.5;
-      const vel = new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 5.2, Math.sin(ang) * spd);
-      fxOverlayGroup.add(mesh);
-      impactParticles.push({ mesh, vel, age: 0, life: 0.42 + Math.random() * 0.35 });
+      const spd = 2.5 + Math.random() * 6.2;
+      p.vel.set(Math.cos(ang) * spd, 2.2 + Math.random() * 5.0, Math.sin(ang) * spd);
     }
     spawnGunSmoke(center);
     spawnDamagePopup(new THREE.Vector3(barrel.x, 1.5, barrel.z), "BOOM!", "boom");
@@ -1309,7 +1413,6 @@ async function init() {
     updatePlayerHUD();
   }
 
-  const tracers = [];
   const _negFwd = new THREE.Vector3();
   const _popScratch = new THREE.Vector3();
   function fireWeapon() {
@@ -1321,8 +1424,8 @@ async function init() {
     ammo--;
     fireCooldown = 0.175;
     muzzleTimer = 0.055;
-    // Soft, eye-friendly muzzle light (smooth fade in animate loop — zero harsh strobe!)
-    muzzleLight.intensity = 26;
+    // Soft, eye-friendly linear-decay muzzle light (zero harsh strobe & zero FP16 Bloom NaN!)
+    muzzleLight.intensity = 14;
     flashStarGroup.visible = true;
     flashStarGroup.rotation.z = Math.random() * Math.PI;
     flashStarGroup.scale.setScalar(0.8 + Math.random() * 0.35);
@@ -1339,9 +1442,14 @@ async function init() {
     timeSinceLastShot = 0;
     spawnGunSmoke(start);
 
-    impactLight.position.set(end.x, end.y + 0.15, end.z);
+    // Offset impact light 0.45m back toward shooter so it NEVER sits at distance=0 inside hit geometry!
+    impactLight.position.set(
+      end.x - forward.x * 0.45,
+      end.y + 0.25,
+      end.z - forward.z * 0.45
+    );
     impactLight.color.setHex(hitZombie ? 0xff4433 : hitBarrel ? 0xff7722 : 0xffc066);
-    impactLight.intensity = hitZombie || hitBarrel ? 12 : 8;
+    impactLight.intensity = hitZombie || hitBarrel ? 8 : 6;
     impactLightTimer = 0.05;
 
     if (hitZombie) {
@@ -1393,21 +1501,17 @@ async function init() {
     else updateAmmoHUD();
 
     const rawDist = start.distanceTo(end);
-    const dist = Number.isFinite(rawDist) ? Math.max(0.1, rawDist) : 4.0;
-    const tGeom = new THREE.CylinderGeometry(0.015, 0.008, dist, 6);
-    tGeom.rotateX(Math.PI / 2);
-    const tMat = new THREE.MeshBasicMaterial({
-      color: 0xffe494,
-      transparent: true,
-      opacity: 0.96,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const tracer = new THREE.Mesh(tGeom, tMat);
-    tracer.position.copy(start).lerp(end, 0.5);
-    tracer.lookAt(end);
-    fxOverlayGroup.add(tracer);
-    tracers.push({ mesh: tracer, age: 0, life: 0.085 });
+    const dist = Number.isFinite(rawDist) ? Math.max(0.15, rawDist) : 4.0;
+    const tr = tracers[tracerCursor];
+    tracerCursor = (tracerCursor + 1) % MAX_TRACERS;
+    tr.active = true;
+    tr.age = 0;
+    tr.life = 0.085;
+    tr.mesh.position.copy(start).lerp(end, 0.5);
+    tr.mesh.scale.set(1, 1, dist);
+    tr.mesh.lookAt(end);
+    tr.mesh.material.opacity = 0.96;
+    tr.mesh.visible = true;
   }
 
   // ─── Camera Switcher & Input ───────────────────────────────────────────────
@@ -1570,20 +1674,17 @@ async function init() {
       }
     }
 
-    // Crisp kinetic shove shockwave ring in front of the operator (compact 3.2m max radius, never barrel-sized!)
-    const sMat = new THREE.MeshBasicMaterial({
-      color: hitCount > 0 ? 0x38bdf8 : 0x94a3b8,
-      transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const sRing = new THREE.Mesh(explosionRingGeom, sMat);
-    sRing.position.set(operator.position.x + fwd.x * 0.9, 0.12, operator.position.z + fwd.z * 0.9);
-    sRing.scale.setScalar(0.6);
-    fxOverlayGroup.add(sRing);
-    explosionRings.push({ mesh: sRing, age: 0, life: 0.24, startScale: 0.6, maxScale: 2.6, startOpacity: 0.72 });
+    // Pooled kinetic shove shockwave ring (compact 3.2m max radius, zero material allocation!)
+    spawnShockwaveRing(
+      operator.position.x + fwd.x * 0.9,
+      0.12,
+      operator.position.z + fwd.z * 0.9,
+      hitCount > 0 ? 0x38bdf8 : 0x94a3b8,
+      0.24,
+      0.6,
+      2.6,
+      0.72
+    );
 
     sound.playShove(hitCount);
     domStatusPill.className = "status-dodge";
@@ -1837,7 +1938,7 @@ async function init() {
     warehouse.setDripsVisible(state.drips);
     warehouse.setWetnessVisible(state.wetness);
 
-    for (const d of bloodDecals) d.visible = state.albedo;
+    for (const d of bloodDecals) d.mesh.visible = state.albedo && d.active;
     if (swarm) swarm.setAlbedoEnabled(state.albedo);
 
     gtaoPass.enabled = state.gtao;
@@ -1989,6 +2090,40 @@ async function init() {
   syncAutoShotUI();
   updatePlayerHUD();
   setCameraMode("topdown");
+
+  // Pre-compile all chunk, zombie & FX shaders once up front to eliminate mid-gameplay freeze spikes!
+  {
+    const prevChunkVis = warehouse.worldChunks.map((c) => c.group.visible);
+    const prevZombieVis = swarm.pool.map((z) => z.root.visible);
+    for (const c of warehouse.worldChunks) c.group.visible = true;
+    for (const z of swarm.pool) z.root.visible = true;
+    flashStarGroup.visible = true;
+    if (tracers[0]) tracers[0].mesh.visible = true;
+    if (gunSmokes[0]) gunSmokes[0].sprite.visible = true;
+    if (explosionRings[0]) explosionRings[0].mesh.visible = true;
+    if (shellCasings[0]) shellCasings[0].mesh.visible = true;
+    if (bloodDecals[0]) bloodDecals[0].mesh.visible = true;
+    if (impactParticles[0]) impactParticles[0].mesh.visible = true;
+    renderer.compile(scene, camera);
+    for (let i = 0; i < warehouse.worldChunks.length; i++) warehouse.worldChunks[i].group.visible = prevChunkVis[i];
+    for (let i = 0; i < swarm.pool.length; i++) swarm.pool[i].root.visible = prevZombieVis[i];
+    flashStarGroup.visible = false;
+    if (tracers[0]) tracers[0].mesh.visible = false;
+    if (gunSmokes[0]) gunSmokes[0].sprite.visible = false;
+    if (explosionRings[0]) explosionRings[0].mesh.visible = false;
+    if (shellCasings[0]) shellCasings[0].mesh.visible = false;
+    if (bloodDecals[0]) bloodDecals[0].mesh.visible = false;
+    if (impactParticles[0]) impactParticles[0].mesh.visible = false;
+  }
+
+  // Direct fast-path rendering when no post-processing passes are enabled (eliminates 14-pass FP16 overhead on mobile!)
+  function renderFrame() {
+    if (state.gtao || state.bloom || state.filmGrade) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
+  }
 
   // Pre-allocated loop scratch objects (zero per-frame allocations!)
   const _wRightGrip = new THREE.Vector3();
@@ -2205,7 +2340,7 @@ async function init() {
 
     if (hitstopTimer > 0) {
       hitstopTimer -= rawDt;
-      composer.render();
+      renderFrame();
       return;
     }
     const dt = rawDt;
@@ -2771,19 +2906,19 @@ async function init() {
       }
     }
 
-    // Rising barrel gunsmoke wisps
-    for (let i = gunSmokes.length - 1; i >= 0; i--) {
+    // Pooled rising barrel gunsmoke wisps
+    for (let i = 0; i < gunSmokes.length; i++) {
       const gs = gunSmokes[i];
+      if (!gs.active) continue;
       gs.age += dt;
       if (gs.age >= gs.life) {
-        fxOverlayGroup.remove(gs.sprite);
-        gs.sprite.material.dispose();
-        gunSmokes.splice(i, 1);
+        gs.active = false;
+        gs.sprite.visible = false;
       } else {
         const gt = gs.age / gs.life;
         gs.sprite.position.addScaledVector(gs.vel, dt);
         gs.sprite.scale.setScalar(0.24 + gt * 0.72);
-        gs.sprite.material.opacity = (1.0 - gt) * 0.38;
+        gs.sprite.material.opacity = (1.0 - gt) * 0.34;
       }
     }
 
@@ -2803,15 +2938,15 @@ async function init() {
     }
     if (explosionLightTimer > 0) {
       explosionLightTimer = Math.max(0, explosionLightTimer - dt);
-      explosionLight.intensity = 165 * Math.pow(explosionLightTimer / 0.42, 1.6);
+      explosionLight.intensity = 48 * Math.pow(explosionLightTimer / 0.42, 1.6);
     }
-    for (let i = explosionRings.length - 1; i >= 0; i--) {
+    for (let i = 0; i < explosionRings.length; i++) {
       const er = explosionRings[i];
+      if (!er.active) continue;
       er.age += dt;
       if (er.age >= er.life) {
-        fxOverlayGroup.remove(er.mesh);
-        er.mesh.material.dispose();
-        explosionRings.splice(i, 1);
+        er.active = false;
+        er.mesh.visible = false;
       } else {
         const et = er.age / er.life;
         er.mesh.scale.setScalar((er.startScale ?? 1.0) + et * (er.maxScale ?? 9.5));
@@ -2841,25 +2976,24 @@ async function init() {
         }
       }
     }
-    for (let i = tracers.length - 1; i >= 0; i--) {
+    for (let i = 0; i < tracers.length; i++) {
       const tr = tracers[i];
+      if (!tr.active) continue;
       tr.age += dt;
       if (tr.age >= tr.life) {
-        fxOverlayGroup.remove(tr.mesh);
-        tr.mesh.geometry.dispose();
-        tr.mesh.material.dispose();
-        tracers.splice(i, 1);
+        tr.active = false;
+        tr.mesh.visible = false;
       } else {
         tr.mesh.material.opacity = 1.0 - tr.age / tr.life;
       }
     }
-    for (let i = impactParticles.length - 1; i >= 0; i--) {
+    for (let i = 0; i < impactParticles.length; i++) {
       const p = impactParticles[i];
+      if (!p.active) continue;
       p.age += dt;
       if (p.age >= p.life) {
-        fxOverlayGroup.remove(p.mesh);
-        p.mesh.material.dispose();
-        impactParticles.splice(i, 1);
+        p.active = false;
+        p.mesh.visible = false;
       } else {
         p.vel.y -= 10.5 * dt;
         p.mesh.position.addScaledVector(p.vel, dt);
@@ -2867,15 +3001,16 @@ async function init() {
           p.mesh.position.y = 0.02;
           p.vel.multiplyScalar(0.28);
         }
-        p.mesh.material.opacity = 1.0 - p.age / p.life;
+        p.mesh.scale.setScalar(p.baseScale * Math.max(0.05, 1.0 - p.age / p.life));
       }
     }
-    for (let i = shellCasings.length - 1; i >= 0; i--) {
+    for (let i = 0; i < shellCasings.length; i++) {
       const s = shellCasings[i];
+      if (!s.active) continue;
       s.age += dt;
       if (s.age >= s.life) {
-        fxOverlayGroup.remove(s.mesh);
-        shellCasings.splice(i, 1);
+        s.active = false;
+        s.mesh.visible = false;
       } else {
         s.vel.y -= 11.0 * dt;
         s.mesh.position.addScaledVector(s.vel, dt);
@@ -2953,7 +3088,7 @@ async function init() {
     }
 
     warehouse.update(dt, elapsed);
-    composer.render();
+    renderFrame();
   }
 
   window.addEventListener("resize", () => {

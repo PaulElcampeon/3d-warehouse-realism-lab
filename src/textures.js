@@ -1,25 +1,74 @@
 import * as THREE from "three";
 
-const loader = new THREE.TextureLoader();
+const imageLoader = new THREE.ImageLoader();
+const imageCache = new Map();
+const textureCache = new Map();
 
-function loadTex(url, { srgb = false, repeatX = 1, repeatY = 1, maxAniso = 8 } = {}) {
-  const tex = loader.load(url);
+function loadDownsampledImage(url, maxDim) {
+  const key = `${url}|${maxDim}`;
+  if (imageCache.has(key)) return imageCache.get(key);
+  const promise = new Promise((resolve, reject) => {
+    imageLoader.load(
+      url,
+      (img) => {
+        if (!maxDim || (img.width <= maxDim && img.height <= maxDim)) {
+          resolve(img);
+          return;
+        }
+        const scale = maxDim / Math.max(img.width, img.height);
+        const w = Math.max(16, Math.round(img.width * scale));
+        const h = Math.max(16, Math.round(img.height * scale));
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(c);
+      },
+      undefined,
+      reject
+    );
+  });
+  imageCache.set(key, promise);
+  return promise;
+}
+
+function loadTex(
+  url,
+  { srgb = false, repeatX = 1, repeatY = 1, maxAniso = 8, maxDim = 0 } = {}
+) {
+  const cacheKey = `${url}|${repeatX}|${repeatY}|${srgb ? 1 : 0}|${maxDim}`;
+  if (textureCache.has(cacheKey)) return textureCache.get(cacheKey);
+
+  // Leave image undefined until loaded so WebGL2 never allocates an immutable 1x1 texStorage2D!
+  const tex = new THREE.Texture();
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.anisotropy = maxAniso;
+
+  loadDownsampledImage(url, maxDim)
+    .then((imgOrCanvas) => {
+      tex.image = imgOrCanvas;
+      tex.needsUpdate = true;
+    })
+    .catch(() => {});
+
+  textureCache.set(cacheKey, tex);
   return tex;
 }
 
 /**
  * Registry of all PBR materials in the scene.
- * Supports live toggling of Albedo, Normal, Roughness, Metallic, AO, Normal Strength,
- * AND live switching between 2K Poly Haven Photogrammetry Scans vs Rust Procedural maps!
+ * Deduplicates GPU textures, downsamples 2K maps on mobile to prevent VRAM freezes,
+ * and supports live toggling of Albedo, Normal, Roughness, Metallic, AO, Normal Strength,
+ * and 2K Poly Haven Photogrammetry Scans vs Rust Procedural maps.
  */
 export class PBRMaterialRegistry {
-  constructor(maxAniso = 8) {
-    this.maxAniso = maxAniso;
+  constructor(maxAniso = 8, isMobile = false) {
+    this.maxAniso = isMobile ? Math.min(maxAniso, 4) : maxAniso;
+    this.isMobile = isMobile;
     this.entries = [];
     this.lastSettings = { albedo: true, normal: true, roughness: true, metallic: true, ao: true, normalScale: 1.2, useScanned: true };
   }
@@ -41,12 +90,15 @@ export class PBRMaterialRegistry {
     } = {}
   ) {
     const base = `/textures/${name}`;
+    const colorDim = this.isMobile ? 1024 : 2048;
+    const dataDim = this.isMobile ? 512 : 2048;
+
     const loadProceduralMaps = () => ({
-      albedo: loadTex(`${base}/albedo.png`, { srgb: true, repeatX, repeatY, maxAniso: this.maxAniso }),
-      normal: loadTex(`${base}/normal.png`, { srgb: false, repeatX, repeatY, maxAniso: this.maxAniso }),
-      roughness: loadTex(`${base}/roughness.png`, { srgb: false, repeatX, repeatY, maxAniso: this.maxAniso }),
-      metallic: loadTex(`${base}/metallic.png`, { srgb: false, repeatX, repeatY, maxAniso: this.maxAniso }),
-      ao: loadTex(`${base}/ao.png`, { srgb: false, repeatX, repeatY, maxAniso: this.maxAniso }),
+      albedo: loadTex(`${base}/albedo.png`, { srgb: true, repeatX, repeatY, maxAniso: this.maxAniso, maxDim: colorDim }),
+      normal: loadTex(`${base}/normal.png`, { srgb: false, repeatX, repeatY, maxAniso: this.maxAniso, maxDim: colorDim, isNormal: true }),
+      roughness: loadTex(`${base}/roughness.png`, { srgb: false, repeatX, repeatY, maxAniso: this.maxAniso, maxDim: dataDim }),
+      metallic: loadTex(`${base}/metallic.png`, { srgb: false, repeatX, repeatY, maxAniso: this.maxAniso, maxDim: dataDim }),
+      ao: loadTex(`${base}/ao.png`, { srgb: false, repeatX, repeatY, maxAniso: this.maxAniso, maxDim: dataDim }),
     });
 
     let scannedMaps = null;
@@ -55,16 +107,15 @@ export class PBRMaterialRegistry {
       const rx = scannedRepeatX ?? repeatX;
       const ry = scannedRepeatY ?? repeatY;
       scannedMaps = {
-        albedo: loadTex(`${sBase}/albedo.jpg`, { srgb: true, repeatX: rx, repeatY: ry, maxAniso: this.maxAniso }),
-        normal: loadTex(`${sBase}/normal.jpg`, { srgb: false, repeatX: rx, repeatY: ry, maxAniso: this.maxAniso }),
-        roughness: loadTex(`${sBase}/roughness.jpg`, { srgb: false, repeatX: rx, repeatY: ry, maxAniso: this.maxAniso }),
+        albedo: loadTex(`${sBase}/albedo.jpg`, { srgb: true, repeatX: rx, repeatY: ry, maxAniso: this.maxAniso, maxDim: colorDim }),
+        normal: loadTex(`${sBase}/normal.jpg`, { srgb: false, repeatX: rx, repeatY: ry, maxAniso: this.maxAniso, maxDim: colorDim, isNormal: true }),
+        roughness: loadTex(`${sBase}/roughness.jpg`, { srgb: false, repeatX: rx, repeatY: ry, maxAniso: this.maxAniso, maxDim: dataDim }),
         metallic: null,
-        ao: loadTex(`${sBase}/ao.jpg`, { srgb: false, repeatX: rx, repeatY: ry, maxAniso: this.maxAniso }),
+        ao: loadTex(`${sBase}/ao.jpg`, { srgb: false, repeatX: rx, repeatY: ry, maxAniso: this.maxAniso, maxDim: dataDim }),
       };
     }
 
     // Lazy-load procedural PNG maps only when no scanned set exists or when the user switches off 2K Scanned Textures!
-    // Saves ~60 MB of network transfer & ~120 MB of mobile GPU VRAM on startup!
     const proceduralMaps = scannedMaps ? null : loadProceduralMaps();
     const active = scannedMaps || proceduralMaps;
     const mat = new THREE.MeshStandardMaterial({
@@ -176,15 +227,25 @@ export class PBRMaterialRegistry {
   }
 }
 
-export function loadWaterAssets(maxAniso = 8) {
+export function loadWaterAssets(maxAniso = 8, isMobile = false) {
+  const aniso = isMobile ? Math.min(maxAniso, 4) : maxAniso;
+  const maxDim = isMobile ? 512 : 1024;
   const waterNormal = loadTex("/textures/water/normal.png", {
     srgb: false,
     repeatX: 2.8,
     repeatY: 2.8,
-    maxAniso,
+    maxAniso: aniso,
+    maxDim,
+    isNormal: true,
   });
-  const puddleMask = loader.load("/textures/water/puddle_mask.png");
-  puddleMask.colorSpace = THREE.NoColorSpace;
-  puddleMask.anisotropy = maxAniso;
+  const puddleMask = loadTex("/textures/water/puddle_mask.png", {
+    srgb: false,
+    repeatX: 1,
+    repeatY: 1,
+    maxAniso: aniso,
+    maxDim,
+  });
+  puddleMask.wrapS = THREE.ClampToEdgeWrapping;
+  puddleMask.wrapT = THREE.ClampToEdgeWrapping;
   return { waterNormal, puddleMask };
 }
