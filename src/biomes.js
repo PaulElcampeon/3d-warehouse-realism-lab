@@ -84,7 +84,6 @@ export function getBiomeAt(x, z) {
 // Smoothly check if a point lies on any paved road, plaza, or dirt trail (keeps trees/rocks off roads!)
 function getTrailMask(x, z) {
   // Harborview Main Street Boulevard (z = -24, width 6.8m)
-  const mainSt = 1.0 - smoothstep(2.8, 4.1, Math.abs(z - -24.0)) * (x >= -64 && x <= 44 ? 1 : 0);
   const inMainSt = x >= -64 && x <= 44 ? 1.0 - smoothstep(2.9, 3.9, Math.abs(z + 24.0)) : 0;
 
   // West Harbor Connector Road (x = -34, z: -39.5 -> -9.0)
@@ -569,35 +568,81 @@ export function buildProceduralBiomes({
 
   for (const bd of townBuildingDefs) buildProceduralTownBuilding(bd);
 
-  // Town Square Fountain Plaza at (-7, -24)
+  // Refined Tiered Stone Town Square Fountain + Park Benches at (-7, -24)
   {
     const fGroup = new THREE.Group();
-    const basinOuter = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.55, 0.65, 20), matConcrete);
-    basinOuter.position.y = 0.325;
+    const basinBase = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.72, 0.22, 24), matConcrete);
+    basinBase.position.y = 0.11;
+    const basinOuter = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.48, 0.56, 24), matConcrete);
+    basinOuter.position.y = 0.42;
     basinOuter.receiveShadow = true;
     const waterDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(2.05, 20).rotateX(-Math.PI / 2),
+      new THREE.CircleGeometry(2.08, 24).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: new THREE.Color(0x0c4a6e),
-        emissiveIntensity: 0.85,
-        roughness: 0.12,
-        metalness: 0.25,
+        emissiveIntensity: 0.9,
+        roughness: 0.10,
+        metalness: 0.28,
       })
     );
-    waterDisc.position.y = 0.56;
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.46, 1.65, 12), matConcrete);
-    spire.position.y = 1.1;
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), matLampBulb);
-    cap.position.y = 2.05;
-    fGroup.add(basinOuter, waterDisc, spire, cap);
+    waterDisc.position.y = 0.62;
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, 1.15, 16), matConcrete);
+    pedestal.position.y = 1.02;
+    const upperBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 0.46, 0.34, 18), matConcrete);
+    upperBowl.position.y = 1.56;
+    const upperWater = new THREE.Mesh(
+      new THREE.CircleGeometry(0.92, 18).rotateX(-Math.PI / 2),
+      waterDisc.material
+    );
+    upperWater.position.y = 1.74;
+    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.22, 0.55, 12), matConcrete);
+    finial.position.y = 1.98;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), matLampBulb);
+    cap.position.y = 2.32;
+    fGroup.add(basinBase, basinOuter, waterDisc, pedestal, upperBowl, upperWater, finial, cap);
     fGroup.position.set(-7.0, 0, -24.0);
     chunkTownE.add(fGroup);
-    addCollider(-7.0, -24.0, 2.55, 2.55);
+    addCollider(-7.0, -24.0, 2.65, 2.65);
+
+    // 4 Wooden Park Benches framing the cobblestone Town Square Plaza
+    for (const [bx, bz, ry] of [
+      [-11.8, -24.0, Math.PI / 2],
+      [-2.2, -24.0, -Math.PI / 2],
+      [-7.0, -28.6, 0],
+      [-7.0, -19.4, Math.PI],
+    ]) {
+      const bench = new THREE.Group();
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.10, 0.55), matTimber);
+      seat.position.y = 0.48;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.42, 0.08), matTimber);
+      back.position.set(0, 0.74, -0.24);
+      for (const lx of [-0.75, 0.75]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.48, 0.48), matMetalPole);
+        leg.position.set(lx, 0.24, 0);
+        bench.add(leg);
+      }
+      bench.add(seat, back);
+      bench.position.set(bx, 0, bz);
+      bench.rotation.y = ry;
+      chunkTownE.add(bench);
+      addCollider(bx, bz, Math.abs(Math.sin(ry)) > 0.5 ? 0.35 : 0.98, Math.abs(Math.sin(ry)) > 0.5 ? 0.98 : 0.35);
+    }
 
     const plazaLight = new THREE.PointLight(0x7dd3fc, 22, 22, 1.1);
-    plazaLight.position.set(-7.0, 3.2, -24.0);
+    plazaLight.position.set(-7.0, 3.4, -24.0);
     chunkTownE.add(plazaLight);
+  }
+
+  // Clean Concrete-to-Asphalt Roadway Threshold Curbs at West Harbor Road (-34) & East Dock Road (+19)
+  for (const [rx, rw, grp] of [
+    [-34.0, 7.6, chunkTownW],
+    [19.0, 5.2, chunkTownE],
+  ]) {
+    const threshold = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.03, 0.55), matConcrete);
+    threshold.position.set(rx, 0.008, -9.45);
+    threshold.receiveShadow = true;
+    grp.add(threshold);
   }
 
   // Procedural Streetlamps lining Harborview Boulevard & Connectors
@@ -710,9 +755,18 @@ export function buildProceduralBiomes({
     const roof = new THREE.Mesh(roofGeom, matRoofDark);
     roof.scale.set(1.15, 1.0, 0.92);
     roof.position.y = 4.85;
-    // Porch deck & glowing windows
+    // Porch deck, timber support posts & glowing windows
     const porch = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.28, 2.2), matTimber);
     porch.position.set(0, 0.14, 3.6);
+    for (const px of [-3.3, -1.2, 1.2, 3.3]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.8, 0.18), matBark);
+      post.position.set(px, 1.54, 4.55);
+      cab.add(post);
+    }
+    const porchAwning = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.18, 2.3), matRoofDark);
+    porchAwning.position.set(0, 3.05, 3.7);
+    porchAwning.rotation.x = 0.16;
+    cab.add(porchAwning);
     for (const wx of [-2.0, 2.0]) {
       const win = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.15), matWindowWarm);
       win.position.set(wx, 2.05, 2.73);
@@ -787,6 +841,21 @@ export function buildProceduralBiomes({
     pondMesh.receiveShadow = true;
     chunkSnowW.add(pondMesh);
     noAOMeshes.push(pondMesh);
+
+    // Organic frost-dusted shoreline stones framing the Frozen Glacial Pond edge
+    const shoreRockGeo = new THREE.DodecahedronGeometry(0.75, 0);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.18;
+      const sx = 12.0 + Math.cos(a) * 8.15;
+      const sz = -64.0 + Math.sin(a) * 5.15;
+      const sr = new THREE.Mesh(shoreRockGeo, matBoulderSnow);
+      const sc = 0.55 + (i % 3) * 0.28;
+      sr.scale.set(sc * 1.35, sc * 0.48, sc);
+      sr.position.set(sx, sc * 0.18, sz);
+      sr.rotation.y = a;
+      sr.receiveShadow = true;
+      chunkSnowW.add(sr);
+    }
 
     // Alpine Ski Lodge with Heavy Snow-Draped Roof & Glowing Warm Windows!
     const lg = new THREE.Group();
